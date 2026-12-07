@@ -175,17 +175,6 @@ try {
 } catch (e) { /* storage unavailable: use defaults */ }
 if (!settings.unlocked || typeof settings.unlocked !== 'object') settings.unlocked = {};
 settings.best = Number(settings.best) || 0;
-// Private unlock link for testing: add #unlock-storm to the game's address.
-// It only affects the device that opens it (saved in that browser like a normal unlock).
-function checkUnlockLink() {
-  if (location.hash === '#unlock-storm' && !settings.unlocked.storm) {
-    settings.unlocked.storm = true; saveSettings();
-    setTimeout(() => { try { banner('Storm unlocked', 'Pick it in Customize Crawler'); } catch (e) { /* ignore */ } }, 300);
-  }
-}
-checkUnlockLink();
-window.addEventListener('hashchange', checkUnlockLink);
-
 // Unlock any crawler the saved best floor already qualifies for. This covers players
 // who reached a floor before that crawler was added to the game.
 function syncUnlocks() {
