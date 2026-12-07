@@ -468,3 +468,13 @@ body.ranged .atk .ico-sword { display: none; }
   .pk-desc { font-size: 14px; line-height: 1.3; }
   .pk-note { font-size: 13px; margin-top: 4px; }
 }
+
+/* Phones sideways: smaller pause button tucked further into the corner, away from thumbs */
+@media (orientation: landscape) and (max-height: 500px) {
+  .pause {
+    width: 46px; height: 46px; border-radius: 12px; gap: 7px;
+    top: calc(6px + var(--sat)); right: calc(4px + var(--sar));
+  }
+  .pause span { width: 6px; height: 19px; }
+  #bossBars { right: calc(64px + var(--sar)); }
+}
