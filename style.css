@@ -420,3 +420,51 @@ body.ranged .atk .ico-sword { display: none; }
   .class-info { padding: 7px 10px; margin-top: 6px; }
   .ci-ab { font-size: 15px; line-height: 1.3; }
 }
+
+/* ---------- Small / landscape screens: everything reachable ---------- */
+/* Size screens to the area the player can actually see (excludes mobile browser toolbars) */
+.screen { bottom: auto; height: 100%; height: 100dvh; }
+.panel {
+  -webkit-overflow-scrolling: touch; overscroll-behavior: contain;
+  /* scroll shadows: a soft shade appears at the top/bottom edge only when there is more to scroll */
+  background:
+    linear-gradient(var(--panel) 30%, rgba(28,31,37,0)) center top / 100% 36px no-repeat local,
+    linear-gradient(rgba(28,31,37,0), var(--panel) 70%) center bottom / 100% 36px no-repeat local,
+    radial-gradient(farthest-side at 50% 0, rgba(0,0,0,0.55), rgba(0,0,0,0)) center top / 100% 14px no-repeat scroll,
+    radial-gradient(farthest-side at 50% 100%, rgba(0,0,0,0.55), rgba(0,0,0,0)) center bottom / 100% 14px no-repeat scroll,
+    var(--panel);
+}
+.panel::-webkit-scrollbar { width: 8px; }
+.panel::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.28); border-radius: 4px; }
+.panel::-webkit-scrollbar-track { background: transparent; }
+
+/* Weapon-drop screen: Take / Keep stay pinned to the bottom of the panel */
+.sticky-actions {
+  position: sticky; bottom: -18px; z-index: 2;
+  margin: 8px -22px -18px; padding: 6px 22px 14px;
+  background: var(--panel); border-top: 1px solid #3d424b;
+}
+@media (orientation: landscape) and (max-height: 500px) {
+  .sticky-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; bottom: -12px; margin: 6px -18px -12px; padding: 6px 18px 10px; }
+  .sticky-actions .btn { margin-top: 0; }
+  .compare .wcard { padding: 8px 10px; }
+  .compare .wcard .row { line-height: 1.4; }
+  #clear .sub, #clear .drop-text { margin-bottom: 4px; }
+  .perk-list { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .perk-card { min-height: 0; padding: 10px 12px 10px 16px; }
+  .pk-name { font-size: 20px; }
+  .pk-desc { font-size: 15px; margin-top: 4px; }
+}
+
+/* Extra-short screens: compact power-up cards so each card fits whole */
+@media (orientation: landscape) and (max-height: 330px) {
+  #perks h2 { font-size: 22px; margin-bottom: 2px; }
+  #perks .sub { display: none; }
+  #perks .panel { padding: 10px 14px; }
+  .perk-card { padding: 8px 10px 8px 14px; }
+  .pk-rare, .pk-weap { margin-bottom: 3px; padding: 2px 8px; font-size: 12px; }
+  .pk-name { font-size: 18px; }
+  .pk-lvl { font-size: 13px; }
+  .pk-desc { font-size: 14px; line-height: 1.3; }
+  .pk-note { font-size: 13px; margin-top: 4px; }
+}

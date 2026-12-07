@@ -1965,7 +1965,12 @@ window.addEventListener('keyup', (e) => input.keys.delete(e.key.toLowerCase()));
 window.addEventListener('blur', () => { releaseInputs(); if (state === 'playing') setState('paused'); });
 document.addEventListener('visibilitychange', () => { if (document.hidden && state === 'playing') setState('paused'); });
 window.addEventListener('contextmenu', (e) => e.preventDefault());
-document.addEventListener('touchmove', (e) => { if (!e.target.closest || !e.target.closest('.scrollable')) e.preventDefault(); }, { passive: false });
+// Block page bounce/zoom while playing, but let every menu panel scroll on small screens
+document.addEventListener('touchmove', (e) => {
+  const panel = e.target.closest && e.target.closest('.panel');
+  if (panel && panel.scrollHeight > panel.clientHeight + 1) return;
+  e.preventDefault();
+}, { passive: false });
 document.addEventListener('gesturestart', (e) => e.preventDefault());
 document.addEventListener('dblclick', (e) => e.preventDefault());
 
