@@ -1,0 +1,138 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#23262c">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="description" content="Dungeon Crawlers: a quick top-down tower climber for your phone. No ads, no login.">
+<title>Dungeon Crawlers</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<canvas id="game" aria-label="Game area"></canvas>
+
+<!-- In-game HUD -->
+<div id="hud" class="hidden">
+  <div class="hud-left">
+    <div class="hpbar" role="meter" aria-label="Health">
+      <div class="hpfill" id="hpFill"></div>
+      <span id="hpText">100 / 100</span>
+    </div>
+    <div class="regen" aria-hidden="true"><div id="regenFill"></div></div>
+    <div class="floorinfo" id="floorInfo">Floor 1 / 10</div>
+  </div>
+  <div id="bossBars"></div>
+  <button id="pauseBtn" class="pause" aria-label="Pause"><span></span><span></span></button>
+</div>
+
+<div id="banner" aria-live="polite"><div id="bannerTitle"></div><div id="bannerSub"></div></div>
+
+<!-- Touch controls -->
+<div id="controls" class="hidden">
+  <div id="joyZone">
+    <div id="joyBase"><div id="joyKnob"></div></div>
+  </div>
+  <div id="actions">
+    <button id="btnAbility1" class="abtn char" aria-label="Crawler ability"><span class="lbl">ABL</span><span class="cd"></span></button>
+    <button id="btnAbility2" class="abtn weap" aria-label="Weapon ability"><span class="lbl">ABL</span><span class="cd"></span></button>
+    <span class="key k1" aria-hidden="true">Q</span>
+    <span class="key k2" aria-hidden="true">E</span>
+    <span class="key ka" aria-hidden="true">Space</span>
+    <button id="btnAttack" class="atk" aria-label="Attack">
+      <svg class="ico-bow" viewBox="0 0 48 48" aria-hidden="true"><path d="M14 6 Q40 24 14 42" fill="none" stroke="#c9a86a" stroke-width="4" stroke-linecap="round"/><path d="M14 6 L14 42" stroke="#e8eaed" stroke-width="1.5"/><path d="M8 24 L40 24" stroke="#e8eaed" stroke-width="3" stroke-linecap="round"/><path d="M42 24 L35 20 L35 28 Z" fill="#e8eaed"/></svg>
+      <svg class="ico-sword" viewBox="0 0 48 48" aria-hidden="true"><path d="M38 6 L42 6 L42 10 L20 32 L16 28 Z" fill="#e8eaed"/><path d="M13 27 L21 35 L18 38 L10 30 Z" fill="#c9a86a"/><path d="M12 36 L8 40" stroke="#c9a86a" stroke-width="4" stroke-linecap="round"/></svg>
+    </button>
+  </div>
+</div>
+
+<!-- Main menu -->
+<section id="menu" class="screen show">
+  <div class="panel menu-panel">
+    <h1 class="title">DUNGEON<br>CRAWLERS</h1>
+    <p class="tagline">Climb 10 floors. Beat every boss.</p>
+    <p id="bestFloor" class="best"></p>
+    <button id="playBtn" class="btn primary">Play</button>
+    <button id="customizeBtn" class="btn">Customize Crawler</button>
+    <p class="fine">No ads · No login · Works in any orientation</p>
+  </div>
+</section>
+
+<!-- Customize -->
+<section id="customize" class="screen">
+  <div class="panel wide cust scrollable">
+    <h2>Customize Crawler</h2>
+    <div class="cust-grid">
+      <div class="cust-left">
+        <div id="classTiles" class="class-tiles" aria-label="Crawlers"></div>
+        <div id="classInfo" class="class-info" aria-live="polite"></div>
+      </div>
+      <div class="cust-right">
+        <h3>Color</h3>
+        <div id="colorList" class="color-list"></div>
+        <button id="leftyBtn" class="btn small"></button>
+        <button id="customizeDone" class="btn primary">Done</button>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- Pause -->
+<section id="pause" class="screen">
+  <div class="panel">
+    <h2>Paused</h2>
+    <p id="perkList" class="stats"></p>
+    <button id="resumeBtn" class="btn primary">Resume</button>
+    <button id="pauseLeftyBtn" class="btn small"></button>
+    <button id="pauseMenuBtn" class="btn">Main Menu</button>
+  </div>
+</section>
+
+<!-- Floor cleared / weapon drop -->
+<section id="clear" class="screen">
+  <div class="panel scrollable">
+    <h2 id="clearTitle">Floor cleared!</h2>
+    <p id="clearSub" class="sub"></p>
+    <p id="dropText" class="drop-text"></p>
+    <div id="compare" class="compare"></div>
+    <button id="takeBtn" class="btn primary">Take</button>
+    <button id="keepBtn" class="btn">Keep</button>
+  </div>
+</section>
+
+<!-- Power-up choice -->
+<section id="perks" class="screen">
+  <div class="panel wide scrollable">
+    <h2>Choose a Power-up</h2>
+    <p class="sub">Pick one to take to the next floor.</p>
+    <div id="perkCards" class="perk-list"></div>
+  </div>
+</section>
+
+<!-- Game over -->
+<section id="over" class="screen">
+  <div class="panel">
+    <h2 class="bad">You Fell</h2>
+    <p id="overSub" class="sub"></p>
+    <p id="overStats" class="stats"></p>
+    <button id="againBtn" class="btn primary">Play Again</button>
+    <button id="overMenuBtn" class="btn">Main Menu</button>
+  </div>
+</section>
+
+<!-- Victory -->
+<section id="win" class="screen">
+  <div class="panel">
+    <h2 class="good">Tower Conquered!</h2>
+    <p class="sub">You defeated the Twin Kings on Floor 10.</p>
+    <p id="winStats" class="stats"></p>
+    <button id="winAgainBtn" class="btn primary">Play Again</button>
+    <button id="winMenuBtn" class="btn">Main Menu</button>
+  </div>
+</section>
+
+<noscript><p class="noscript">Dungeon Crawlers needs JavaScript turned on.</p></noscript>
+<script src="game.js"></script>
+</body>
+</html>
