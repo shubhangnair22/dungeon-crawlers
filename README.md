@@ -1,6 +1,9 @@
 # Dungeon Crawlers
 
-A top-down tower climber for phones. 10 floors, a boss on each, twin bosses on floor 10.
+A top-down tower climber for phones. Two towers, 20 floors, a boss on every floor.
+
+- **Tower 1** (Floors 1–10): stone tower, twin bosses on Floor 10.
+- **Tower 2: The Sunken Spire** (Floors 11–20): an underwater tower with sea creatures, ten ocean bosses, a Pool of Life at the entrance, and the Trident weapon.
 No ads, no login, no libraries — plain HTML, CSS and JavaScript.
 
 ## Play locally
@@ -38,7 +41,7 @@ Knight (free), Archer (reach Floor 2), Rogue (reach Floor 3), Mage (reach Floor 
 
 ## Versions
 The current version shows on the main menu, with a **Patch notes** button in the top-right corner.
-Big updates bump the middle number (1.5.0 → 1.6.0); small updates bump the last number (1.5.4 → 1.5.5).
+Big updates bump the middle number (2.0.0 → 2.1.0); small updates bump the last number (2.0.0 → 2.0.1). The first number only changes for huge updates, when the owner says so. Every push to GitHub counts as one update.
 To add a release, put a new entry at the top of `PATCH_NOTES` in `game.js`.
 
 ## Tuning
@@ -46,5 +49,5 @@ All numbers live near the top of `game.js`:
 - `CHARACTERS` — crawlers (speed, damage, abilities, unlock floor)
 - `WEAPONS` — weapon stats and specials; `WEAPON_POWERS`, `WEAPON_LV2_MUL`, `POWER_EVERY` for weapon upgrades
 - `PERKS` — power-ups; `RAINBOW_CHANCE` for the rare double-upgrade card
-- `ENEMY`, `BOSSES`, `TWINS` — enemies and bosses
+- `ENEMY`, `BOSSES`, `TWINS`, `BOSSES2` — enemies and bosses (Tower 1 and Tower 2)
 - `REGEN_EVERY`, `REGEN_AMT`, `CLEAR_HEAL` — healing

@@ -40,7 +40,15 @@ const reduceMotion = window.matchMedia && window.matchMedia('(prefers-reduced-mo
 // ===================== Game data =====================
 const ROOM = { w: 920, h: 920 };
 const WALL = 44;
-const REGEN_EVERY = 15, REGEN_AMT = 10, CLEAR_HEAL = 20, MAX_FLOOR = 10;
+const REGEN_EVERY = 15, REGEN_AMT = 10, CLEAR_HEAL = 20, MAX_FLOOR = 20;
+// Two towers of 10 floors. Floor numbers run 1-20; Tower 2 shows them as its own Floor 1-10.
+const TOWER_FLOORS = 10, TWIN_FLOOR = 10, TOWER2_FIRST = 11;
+function towerOf(n) { return n > TOWER_FLOORS ? 2 : 1; }
+function localFloor(n) { return n > TOWER_FLOORS ? n - TOWER_FLOORS : n; }
+function floorLabel(n) { return towerOf(n) === 2 ? `Tower 2 · Floor ${localFloor(n)}` : `Floor ${n}`; }
+function floorLabelLong(n) { return `Tower ${towerOf(n)}, Floor ${localFloor(n)}`; }
+// Damage keeps rising in Tower 2 but more gently, so Tower 2 is harder without being instant death
+function dmgFloor(f) { return f <= TOWER_FLOORS ? f : TOWER_FLOORS + (f - TOWER_FLOORS) * 0.6; }
 const RED = '#ff6a5c', GREEN = '#6ee68a';
 
 const CHARACTERS = {
@@ -87,6 +95,9 @@ const WEAPONS = {
     special: { id: 'fan', label: 'FAN', name: 'Blade Fan', cd: 16, desc: 'Fling 12 knives in every direction.' } },
   bow:     { name: 'Bow',     dmg: 44, range: 430, arc: 0,   rate: 1.15, ranged: true,
     special: { id: 'volley', label: 'VOLLEY', name: 'Arrow Volley', cd: 15, desc: 'Fire 7 arrows in a wide fan at the closest enemy.' } },
+  // Tower 2 only: drops from Tower 2 bosses; its upgrade cards appear once you reach Tower 2
+  trident: { name: 'Trident', dmg: 36, range: 400, arc: 0,   rate: 0.8,  ranged: true, tower: 2,
+    special: { id: 'tsunami', label: 'WAVE', name: 'Tsunami', cd: 18, desc: 'A huge wave bursts out around you. Massive damage up close, weaker as it spreads.' } },
   hammer:  { name: 'Hammer',  dmg: 46, range: 74,  arc: 100, rate: 0.8,
     special: { id: 'bolt', label: 'BOLT', name: 'Thunder', cd: 20, desc: 'Lightning strikes the 5 closest enemies.' } },
 };
@@ -123,7 +134,9 @@ const WEAPON_POWERS = {
   hammer:  'Every 5th attack throws the hammer like a boomerang, hitting enemies on the way out and back.',
   spear:   'Every 5th attack sweeps all the way around you.',
   daggers: 'Every 5th attack also throws a dagger at the closest enemy for 2× damage.',
+  trident: 'Every 5th attack throws 3 tridents in a fan.',
 };
+function weaponAvailable(k) { return !WEAPONS[k].tower || (G && G.floor >= TOWER2_FIRST); }
 function weaponLevel(p, key = p.weapon) { return (p.wlvl && p.wlvl[key]) || 1; }
 function weaponMul(lvl) { return lvl >= 2 ? WEAPON_LV2_MUL : 1; }
 function weaponUpDesc(name, key, toLvl) {
@@ -147,6 +160,13 @@ const ENEMY = {
   archer:   { name: 'Archer',   hp: 34,  speed: 88,  dmg: 7,  r: 16, color: '#8a8458', keep: 270 },
   healer:   { name: 'Healer',   hp: 42,  speed: 78,  dmg: 5,  r: 16, color: '#8fb5ad', keep: 210 },
   brute:    { name: 'Brute',    hp: 140, speed: 62,  dmg: 18, r: 25, color: '#8a5e4e' },
+  // ---- Tower 2: ocean creatures ----
+  puffer:   { name: 'Pufferfish', hp: 40, speed: 68,  dmg: 6,  r: 16, color: '#cbb46c', poison: 3 },     // puffs up near you; poisons
+  shark:    { name: 'Shark',      hp: 52, speed: 92,  dmg: 13, r: 19, color: '#6f8598' },                 // lunges in a line
+  jelly:    { name: 'Jellyfish',  hp: 34, speed: 50,  dmg: 6,  r: 16, color: '#c79ad8' },                 // electric pulse that slows
+  crab:     { name: 'Crab',       hp: 105, speed: 58, dmg: 12, r: 21, color: '#c0634a', armor: 0.3 },     // armored, can't be knocked back
+  eel:      { name: 'Eel',        hp: 36, speed: 84,  dmg: 8,  r: 14, color: '#6c8f5e', keep: 280 },      // shoots shocking bolts
+  seahorse: { name: 'Seahorse',   hp: 40, speed: 70,  dmg: 5,  r: 15, color: '#e2a868', keep: 210 },      // heals other sea creatures
 };
 
 const BOSSES = [
@@ -161,16 +181,39 @@ const BOSSES = [
   { name: 'Wraith Lord',   color: '#5a5e74', r: 42, attacks: ['ring', 'spray', 'charge'], minion: 'bat' },
   { name: 'Ash Drake',     color: '#8a5a4a', r: 52, attacks: ['rain', 'ring', 'spray', 'charge'] },
 ];
+// Tower 2 bosses, one per floor (index = Tower 2 floor 1-10). Later bosses have more attacks and attack faster.
+const BOSSES2 = [
+  null,
+  { name: 'King Crab',          shape: 'crab',   color: '#b85a45', r: 50, attacks: ['charge', 'slam', 'summon'], minion: 'crab' },
+  { name: 'Bloatfish',          shape: 'puffer', color: '#c7ae62', r: 48, attacks: ['bubbles', 'poisonspray', 'summon'], minion: 'puffer' },
+  { name: 'Razorfin',           shape: 'shark',  color: '#677d90', r: 46, attacks: ['charge2', 'spray', 'bubbles'], minion: 'shark' },
+  { name: 'Bloom Queen',        shape: 'jelly',  color: '#b78ad0', r: 48, attacks: ['shockrain', 'ring', 'summon'], minion: 'jelly' },
+  { name: 'Inkmaw',             shape: 'squid',  color: '#8a5a7a', r: 50, attacks: ['ink', 'ring', 'rain', 'summon'], minion: 'eel' },
+  { name: 'Voltcoil',           shape: 'eel',    color: '#5d8a5a', r: 44, attacks: ['bolts', 'whirlpool', 'charge', 'bolts'], minion: 'eel' },
+  { name: 'Hammerhead Warlord', shape: 'hammer', color: '#5c6f86', r: 52, attacks: ['charge2', 'tidal', 'summon', 'spray'], minion: 'shark' },
+  { name: 'Abyssal Siren',      shape: 'fish',   color: '#4f8f8a', r: 46, attacks: ['whirlpool', 'bubbles', 'shockrain', 'summon', 'ring'], minion: 'seahorse' },
+  { name: 'The Kraken',         shape: 'squid',  color: '#7a4f6e', r: 60, attacks: ['tidal', 'ink', 'whirlpool', 'rain', 'summon'], minion: 'puffer' },
+  { name: 'The Leviathan',      shape: 'eel',    color: '#3f6f7f', r: 62, attacks: ['tidal', 'ring', 'whirlpool', 'charge2', 'poisonspray', 'bubbles', 'bolts'], minion: 'shark', final: true },
+];
+
 const TWINS = [
   { name: 'Ember King', color: '#9a5f4a', r: 46, attacks: ['ring', 'rain', 'charge'], minion: 'skeleton' },
   { name: 'Frost King', color: '#5f7896', r: 46, attacks: ['spray', 'slam', 'summon'], minion: 'archer' },
 ];
 
 // ===================== Version & patch notes =====================
-// Numbering: big update -> bump the middle number (1.5.0 -> 1.6.0);
-// small update -> bump the last number (1.5.4 -> 1.5.5). The first number only changes when the owner says so.
+// Numbering: big update -> bump the middle number (2.0.0 -> 2.1.0);
+// small update -> bump the last number (2.0.0 -> 2.0.1). The first number only changes when the owner says so.
+// One push to GitHub = one update = one new entry here (everything changed since the last push).
 // Add new entries at the TOP; the game shows the first entry's version.
 const PATCH_NOTES = [
+  { v: '2.0.0', type: 'major', title: 'Tower 2: The Sunken Spire', notes: [
+    'The game now has 20 floors. After beating Tower 1, a TOWER 2 screen leads you under the sea.',
+    'A Pool of Life at the entrance of Tower 2 restores your health to full.',
+    'New ocean world: sand floors, coral, seaweed, bubbles, light from the surface, and darker water the deeper you go.',
+    'New sea creatures with their own abilities: Pufferfish (poison), Shark (lunges), Jellyfish (shocks and slows), Crab (armored), Eel (shocking bolts) and Seahorse (heals others).',
+    'Ten new bosses, one per floor, ending with the Leviathan, who gets faster when badly hurt. New boss attacks include whirlpools, tidal waves, ink clouds, poison spray and bubbles.',
+    'New weapon, the Trident (Tower 2 only): thrown, pierces through enemies. Level 3 throws 3 at once. Special: Tsunami, a wave that hits hardest up close.' ] },
   { v: '1.5.6', type: 'small', title: 'Patch notes fix', notes: [
     'Older patch notes now use the names from that time (Characters, Classes, Stormsmith).' ] },
   { v: '1.5.5', type: 'small', title: 'Version numbers', notes: [
@@ -267,10 +310,11 @@ resize();
 
 // ===================== Floor art (pre-rendered) =====================
 let floorImg = null;
-function floorTint(n) { return (n - 1) / (MAX_FLOOR - 1); }
+function floorTint(n) { return (localFloor(n) - 1) / (TOWER_FLOORS - 1); }
 function wallColor(n) { return mix('#4c4f56', '#4a4453', floorTint(n)); }
 
 function buildFloor(n) {
+  if (towerOf(n) === 2) { buildOceanFloor(n); return; }
   const c = document.createElement('canvas');
   c.width = ROOM.w; c.height = ROOM.h;
   const g = c.getContext('2d');
@@ -317,6 +361,7 @@ buildFloor(1);
 const clouds = Array.from({ length: 8 }, () => ({ x: Math.random(), y: Math.random(), s: rand(0.6, 1.4), v: rand(5, 12) }));
 let clock = 0;
 function drawSky(n, camx, camy) {
+  if (towerOf(n) === 2) { drawOceanSky(n, camx, camy); return; }
   const t = floorTint(n);
   const gr = ctx.createLinearGradient(0, 0, 0, H);
   gr.addColorStop(0, mix('#8fb0cc', '#424a69', t));
@@ -338,6 +383,7 @@ function drawSky(n, camx, camy) {
 }
 
 function drawRoom(n) {
+  if (towerOf(n) === 2) { drawReefRoom(n); return; }
   const wc = wallColor(n);
   const ow = ROOM.w + WALL * 2, oh = ROOM.h + WALL * 2;
   // shadow cast onto the sky
@@ -378,6 +424,438 @@ function drawRoom(n) {
   ctx.strokeRect(-7, -7, ROOM.w + 14, ROOM.h + 14);
 }
 
+// ===================== Tower 2: ocean art =====================
+// Decorations that move (seaweed, fish) are stored per floor; still decorations are painted once into floorImg.
+let oceanDeco = { weeds: [], fish: [] };
+const bgBubbles = Array.from({ length: 26 }, () => ({ x: Math.random(), y: Math.random(), r: rand(2, 6), v: rand(14, 36), w: rand(0, TAU) }));
+const bgFish = Array.from({ length: 6 }, () => ({ x: Math.random(), y: rand(0.15, 0.9), s: rand(0.6, 1.3), v: rand(10, 26) * (Math.random() < 0.5 ? -1 : 1) }));
+
+function oceanDepth(n) { return (localFloor(n) - 1) / (TOWER_FLOORS - 1); } // 0 = shallow, 1 = abyss
+
+function drawCoralBranch(g, x, y, len, a, w, col, depth) {
+  const x2 = x + Math.cos(a) * len, y2 = y + Math.sin(a) * len;
+  g.strokeStyle = col; g.lineWidth = w; g.lineCap = 'round';
+  g.beginPath(); g.moveTo(x, y); g.lineTo(x2, y2); g.stroke();
+  if (depth > 0) {
+    drawCoralBranch(g, x2, y2, len * 0.72, a - rand(0.3, 0.7), w * 0.75, col, depth - 1);
+    drawCoralBranch(g, x2, y2, len * 0.72, a + rand(0.3, 0.7), w * 0.75, col, depth - 1);
+  } else {
+    g.fillStyle = shade(col, 0.25); circle(g, x2, y2, w * 0.7); g.fill();
+  }
+}
+
+function buildOceanFloor(n) {
+  const c = document.createElement('canvas');
+  c.width = ROOM.w; c.height = ROOM.h;
+  const g = c.getContext('2d');
+  const t = oceanDepth(n);
+  const sand = mix('#cdb98e', '#5d6e78', t);
+  const gr = g.createRadialGradient(ROOM.w / 2, ROOM.h / 2, 80, ROOM.w / 2, ROOM.h / 2, ROOM.w * 0.75);
+  gr.addColorStop(0, shade(sand, 0.06)); gr.addColorStop(1, shade(sand, -0.18));
+  g.fillStyle = gr; g.fillRect(0, 0, ROOM.w, ROOM.h);
+  // sunken flagstones of the tower poking through the sand
+  for (let i = 0; i < 14; i++) {
+    const x = rand(60, ROOM.w - 120), y = rand(60, ROOM.h - 120), w = rand(50, 90), h = rand(40, 70);
+    g.fillStyle = `rgba(80,90,95,${0.12 + 0.1 * t})`; g.fillRect(x, y, w, h);
+    g.strokeStyle = 'rgba(0,0,0,0.12)'; g.lineWidth = 2; g.strokeRect(x, y, w, h);
+  }
+  // sand grain
+  for (let i = 0; i < 2600; i++) {
+    g.fillStyle = Math.random() < 0.5 ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.07)';
+    g.fillRect(rand(0, ROOM.w), rand(0, ROOM.h), 2, 2);
+  }
+  // ripple lines in the sand
+  g.strokeStyle = 'rgba(255,255,255,0.10)'; g.lineWidth = 2;
+  for (let i = 0; i < 18; i++) {
+    const y0 = rand(0, ROOM.h), amp = rand(4, 9), ph = rand(0, TAU);
+    g.beginPath();
+    for (let x = 0; x <= ROOM.w; x += 20) { const y = y0 + Math.sin(x / 40 + ph) * amp; if (x === 0) g.moveTo(x, y); else g.lineTo(x, y); }
+    g.stroke();
+  }
+  // rocks with moss
+  for (let i = 0; i < 9; i++) {
+    const x = rand(40, ROOM.w - 40), y = rand(40, ROOM.h - 40), r = rand(10, 22);
+    g.fillStyle = 'rgba(0,0,0,0.18)'; g.beginPath(); g.ellipse(x + 3, y + r * 0.5, r, r * 0.45, 0, 0, TAU); g.fill();
+    g.fillStyle = mix('#7a7f80', '#4a5560', t); g.beginPath(); g.ellipse(x, y, r, r * 0.75, rand(0, 3), 0, TAU); g.fill();
+    g.fillStyle = 'rgba(110,150,90,0.55)'; g.beginPath(); g.ellipse(x - r * 0.2, y - r * 0.3, r * 0.6, r * 0.3, 0, 0, TAU); g.fill();
+  }
+  // shells and starfish
+  for (let i = 0; i < 14; i++) {
+    const x = rand(30, ROOM.w - 30), y = rand(30, ROOM.h - 30);
+    if (Math.random() < 0.5) {
+      g.fillStyle = mix('#d98a6a', '#9a6a7a', t); g.save(); g.translate(x, y); g.rotate(rand(0, TAU));
+      g.beginPath();
+      for (let k = 0; k < 10; k++) { const a = (k / 10) * TAU, rr = k % 2 ? 4 : 11; g.lineTo(Math.cos(a) * rr, Math.sin(a) * rr); }
+      g.closePath(); g.fill(); g.restore();
+    } else {
+      g.fillStyle = 'rgba(240,225,200,0.8)'; g.beginPath(); g.ellipse(x, y, 7, 5, rand(0, 3), 0, TAU); g.fill();
+      g.strokeStyle = 'rgba(150,120,90,0.6)'; g.lineWidth = 1; g.stroke();
+    }
+  }
+  // coral reefs along the walls
+  const corals = [mix('#d77a6e', '#8a5a7a', t), mix('#e0a25e', '#7a6a8e', t), mix('#b07ac8', '#5a5a9a', t), mix('#e07fa0', '#7a5070', t)];
+  for (let i = 0; i < 26; i++) {
+    const side = i % 4;
+    const along = rand(40, ROOM.w - 40), inset = rand(14, 46);
+    const x = side === 0 ? along : side === 1 ? along : side === 2 ? inset : ROOM.w - inset;
+    const y = side === 0 ? inset : side === 1 ? ROOM.h - inset : along;
+    const col = corals[randi(0, corals.length - 1)];
+    const kind = Math.random();
+    if (kind < 0.5) {
+      const a = side === 0 ? Math.PI / 2 : side === 1 ? -Math.PI / 2 : side === 2 ? 0 : Math.PI;
+      drawCoralBranch(g, x, y, rand(14, 22), a + rand(-0.4, 0.4), 6, col, 2);
+    } else if (kind < 0.8) { // brain coral
+      g.fillStyle = col; circle(g, x, y, rand(12, 18)); g.fill();
+      g.strokeStyle = shade(col, -0.25); g.lineWidth = 1.5;
+      for (let k = 0; k < 4; k++) { g.beginPath(); g.arc(x, y, 4 + k * 3.5, rand(0, 3), rand(3, 6)); g.stroke(); }
+    } else { // tube coral
+      for (let k = 0; k < 4; k++) {
+        const tx = x + rand(-12, 12), ty = y + rand(-12, 12);
+        g.fillStyle = col; circle(g, tx, ty, 5.5); g.fill();
+        g.fillStyle = shade(col, -0.4); circle(g, tx, ty, 2.5); g.fill();
+      }
+    }
+  }
+  // soft darkening toward the walls
+  const edge = 80;
+  for (const [x0, y0, x1, y1, rx, ry, rw, rh] of [
+    [0, 0, 0, edge, 0, 0, ROOM.w, edge], [0, ROOM.h, 0, ROOM.h - edge, 0, ROOM.h - edge, ROOM.w, edge],
+    [0, 0, edge, 0, 0, 0, edge, ROOM.h], [ROOM.w, 0, ROOM.w - edge, 0, ROOM.w - edge, 0, edge, ROOM.h]]) {
+    const eg = g.createLinearGradient(x0, y0, x1, y1);
+    eg.addColorStop(0, 'rgba(10,30,45,0.35)'); eg.addColorStop(1, 'rgba(10,30,45,0)');
+    g.fillStyle = eg; g.fillRect(rx, ry, rw, rh);
+  }
+  floorImg = c;
+  // swaying seaweed (drawn live) along the walls and in a few clumps
+  oceanDeco.weeds = [];
+  for (let i = 0; i < 22; i++) {
+    const side = i % 4, along = rand(30, ROOM.w - 30);
+    const x = side < 2 ? along : side === 2 ? rand(10, 34) : ROOM.w - rand(10, 34);
+    const y = side === 0 ? rand(10, 34) : side === 1 ? ROOM.h - rand(10, 34) : along;
+    oceanDeco.weeds.push({ x, y, h: rand(34, 62), ph: rand(0, TAU), col: Math.random() < 0.6 ? mix('#4f8a4a', '#2f5f5a', t) : mix('#6a9a3e', '#3f6a4a', t) });
+  }
+  for (let i = 0; i < 5; i++) {
+    const cx = rand(160, ROOM.w - 160), cy = rand(160, ROOM.h - 160);
+    for (let k = 0; k < 3; k++) oceanDeco.weeds.push({ x: cx + rand(-14, 14), y: cy + rand(-8, 8), h: rand(26, 44), ph: rand(0, TAU), col: mix('#4f8a4a', '#2f5f5a', t) });
+  }
+}
+
+function drawOceanSky(n, camx, camy) {
+  const t = oceanDepth(n);
+  const gr = ctx.createLinearGradient(0, 0, 0, H);
+  gr.addColorStop(0, mix('#2f7f9f', '#10304a', t));
+  gr.addColorStop(1, mix('#0f3a55', '#050f1c', t));
+  ctx.fillStyle = gr; ctx.fillRect(0, 0, W, H);
+  // light shafts from the surface (fade out in the abyss)
+  ctx.save();
+  ctx.globalAlpha = lerp(0.16, 0.04, t);
+  ctx.fillStyle = '#d8f4ff';
+  for (let i = 0; i < 5; i++) {
+    const x = ((i * 0.23 + 0.05) * W - camx * 0.05 * scale + Math.sin(clock * 0.3 + i) * 30) % (W + 200);
+    ctx.beginPath(); ctx.moveTo(x, -10); ctx.lineTo(x + 70, -10); ctx.lineTo(x + 170, H); ctx.lineTo(x + 30, H); ctx.closePath(); ctx.fill();
+  }
+  ctx.restore();
+  // distant fish silhouettes
+  ctx.fillStyle = `rgba(8,25,40,${lerp(0.35, 0.55, t)})`;
+  for (const f of bgFish) {
+    const span = W + 300;
+    let x = (f.x * span + clock * f.v - camx * 0.08 * scale) % span; if (x < 0) x += span; x -= 150;
+    const y = f.y * H - camy * 0.05 * scale, s = 16 * f.s * Math.max(scale, 0.8), dir = Math.sign(f.v);
+    ctx.beginPath(); ctx.ellipse(x, y, s, s * 0.4, 0, 0, TAU); ctx.fill();
+    ctx.beginPath(); ctx.moveTo(x - dir * s * 0.9, y); ctx.lineTo(x - dir * s * 1.5, y - s * 0.4); ctx.lineTo(x - dir * s * 1.5, y + s * 0.4); ctx.closePath(); ctx.fill();
+  }
+  // rising bubbles
+  ctx.strokeStyle = 'rgba(220,245,255,0.45)'; ctx.lineWidth = 1.5;
+  for (const b of bgBubbles) {
+    const span = H + 40;
+    let y = (b.y * span - clock * b.v) % span; if (y < 0) y += span; y -= 20;
+    const x = b.x * W + Math.sin(clock + b.w) * 8;
+    circle(ctx, x, y, b.r * Math.max(scale, 0.8)); ctx.stroke();
+  }
+}
+
+// Tower 2 room: coral-crusted walls, sand floor, seaweed, rippling light
+function drawReefRoom(n) {
+  const t = oceanDepth(n);
+  const wc = mix('#4a6a6e', '#263a48', t);
+  const ow = ROOM.w + WALL * 2, oh = ROOM.h + WALL * 2;
+  ctx.fillStyle = 'rgba(0,10,20,0.3)'; ctx.fillRect(-WALL + 20, -WALL + 34, ow, oh + 60);
+  ctx.fillStyle = shade(wc, -0.35); ctx.fillRect(-WALL, ROOM.h + WALL, ow, 64);
+  ctx.fillStyle = 'rgba(120,170,120,0.25)'; // algae on the tower face
+  for (let x = -WALL; x < ROOM.w + WALL; x += 34) { ctx.beginPath(); ctx.ellipse(x + 10, ROOM.h + WALL + 8, 14, 7, 0, 0, TAU); ctx.fill(); }
+  ctx.fillStyle = wc; ctx.fillRect(-WALL, -WALL, ow, oh);
+  // barnacles and coral bumps instead of battlements
+  for (let x = -WALL + 10; x < ROOM.w + WALL; x += 46) {
+    for (const y of [-WALL + 10, ROOM.h + WALL - 10]) {
+      ctx.fillStyle = shade(wc, 0.18); circle(ctx, x, y, 7); ctx.fill();
+      ctx.fillStyle = shade(wc, -0.3); circle(ctx, x, y, 2.5); ctx.fill();
+      ctx.fillStyle = mix('#c97a6a', '#7a5a7a', t); circle(ctx, x + 20, y + (y < 0 ? 6 : -6), 4.5); ctx.fill();
+    }
+  }
+  for (let y = -WALL + 10; y < ROOM.h + WALL; y += 46) {
+    for (const x of [-WALL + 10, ROOM.w + WALL - 10]) {
+      ctx.fillStyle = shade(wc, 0.18); circle(ctx, x, y, 7); ctx.fill();
+      ctx.fillStyle = shade(wc, -0.3); circle(ctx, x, y, 2.5); ctx.fill();
+      ctx.fillStyle = mix('#e0a25e', '#7a6a8e', t); circle(ctx, x + (x < 0 ? 6 : -6), y + 20, 4.5); ctx.fill();
+    }
+  }
+  ctx.strokeStyle = 'rgba(0,0,0,0.35)'; ctx.lineWidth = 3; ctx.strokeRect(-WALL + 1.5, -WALL + 1.5, ow - 3, oh - 3);
+  ctx.drawImage(floorImg, 0, 0);
+  // the water itself: a blue-green veil that deepens floor by floor
+  ctx.fillStyle = `rgba(${Math.round(lerp(30, 12, t))},${Math.round(lerp(130, 70, t))},${Math.round(lerp(160, 120, t))},${lerp(0.30, 0.48, t)})`;
+  ctx.fillRect(0, 0, ROOM.w, ROOM.h);
+  ctx.strokeStyle = 'rgba(0,0,0,0.45)'; ctx.lineWidth = 6; ctx.strokeRect(-3, -3, ROOM.w + 6, ROOM.h + 6);
+  // rippling light on the sea floor (caustics)
+  ctx.save();
+  ctx.globalAlpha = lerp(0.20, 0.08, t);
+  ctx.strokeStyle = '#e8fbff'; ctx.lineWidth = 3;
+  for (let i = 0; i < 9; i++) {
+    const cx = (i * 137 + clock * 18) % (ROOM.w + 200) - 100, cy = (i * 211) % ROOM.h;
+    ctx.beginPath();
+    for (let k = 0; k <= 8; k++) {
+      const a = (k / 8) * TAU, rr = 46 + Math.sin(clock * 1.5 + i + k * 1.7) * 14;
+      const x = cx + Math.cos(a) * rr, y = cy + Math.sin(a) * rr * 0.6;
+      if (k === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+    }
+    ctx.stroke();
+  }
+  ctx.restore();
+  // seaweed
+  ctx.lineCap = 'round';
+  for (const w of oceanDeco.weeds) {
+    ctx.strokeStyle = w.col; ctx.lineWidth = 5;
+    ctx.beginPath(); ctx.moveTo(w.x, w.y);
+    const segs = 5;
+    for (let k = 1; k <= segs; k++) {
+      const sway = Math.sin(clock * 1.6 + w.ph + k * 0.6) * k * 2.4;
+      ctx.lineTo(w.x + sway, w.y - (w.h * k) / segs);
+    }
+    ctx.stroke();
+    ctx.fillStyle = shade(w.col, 0.15);
+    const tipSway = Math.sin(clock * 1.6 + w.ph + segs * 0.6) * segs * 2.4;
+    ctx.beginPath(); ctx.ellipse(w.x + tipSway, w.y - w.h, 4, 7, 0, 0, TAU); ctx.fill();
+  }
+}
+
+function drawPool(pl) {
+  if (!pl || pl.fade <= 0) return;
+  ctx.save();
+  ctx.globalAlpha = pl.fade;
+  // light column
+  const lc = ctx.createLinearGradient(pl.x, pl.y - 260, pl.x, pl.y);
+  lc.addColorStop(0, 'rgba(170,255,230,0)'); lc.addColorStop(1, 'rgba(170,255,230,0.28)');
+  ctx.fillStyle = lc;
+  ctx.beginPath(); ctx.moveTo(pl.x - pl.r * 0.6, pl.y - 260); ctx.lineTo(pl.x + pl.r * 0.6, pl.y - 260); ctx.lineTo(pl.x + pl.r, pl.y); ctx.lineTo(pl.x - pl.r, pl.y); ctx.closePath(); ctx.fill();
+  // stone rim
+  ctx.fillStyle = '#6f7d7a'; circle(ctx, pl.x, pl.y, pl.r + 14); ctx.fill();
+  ctx.strokeStyle = 'rgba(0,0,0,0.35)'; ctx.lineWidth = 3; ctx.stroke();
+  for (let i = 0; i < 12; i++) {
+    const a = (i / 12) * TAU;
+    ctx.strokeStyle = 'rgba(0,0,0,0.25)'; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(pl.x + Math.cos(a) * pl.r, pl.y + Math.sin(a) * pl.r); ctx.lineTo(pl.x + Math.cos(a) * (pl.r + 14), pl.y + Math.sin(a) * (pl.r + 14)); ctx.stroke();
+  }
+  // water
+  const wg = ctx.createRadialGradient(pl.x, pl.y, 4, pl.x, pl.y, pl.r);
+  wg.addColorStop(0, '#c8fff0'); wg.addColorStop(0.5, '#5fd9c4'); wg.addColorStop(1, '#1f8a96');
+  ctx.fillStyle = wg; circle(ctx, pl.x, pl.y, pl.r); ctx.fill();
+  // ripples
+  for (let i = 0; i < 3; i++) {
+    const k = (clock * 0.5 + i / 3) % 1;
+    ctx.strokeStyle = `rgba(230,255,250,${0.6 * (1 - k)})`; ctx.lineWidth = 2;
+    circle(ctx, pl.x, pl.y, pl.r * (0.2 + 0.8 * k)); ctx.stroke();
+  }
+  // sparkles
+  for (let i = 0; i < 6; i++) {
+    const a = clock * 0.8 + i * 1.05, rr = pl.r * (0.3 + 0.5 * ((i * 0.37) % 1));
+    const s = 2 + 1.5 * Math.sin(clock * 6 + i);
+    ctx.fillStyle = 'rgba(255,255,240,0.9)'; circle(ctx, pl.x + Math.cos(a) * rr, pl.y + Math.sin(a) * rr * 0.7, s); ctx.fill();
+  }
+  if (!pl.used) { // gentle pulse to invite the player in
+    ctx.strokeStyle = `rgba(160,255,220,${0.5 + 0.4 * Math.sin(clock * 4)})`; ctx.lineWidth = 4;
+    circle(ctx, pl.x, pl.y, pl.r + 22 + 4 * Math.sin(clock * 4)); ctx.stroke();
+  }
+  ctx.restore();
+}
+
+function drawHazard(hz) {
+  const fade = Math.min(1, hz.t * 3, (hz.life - hz.t) * 2);
+  ctx.save(); ctx.globalAlpha = Math.max(0, fade);
+  const wg = ctx.createRadialGradient(hz.x, hz.y, 4, hz.x, hz.y, hz.r);
+  wg.addColorStop(0, 'rgba(10,30,60,0.75)'); wg.addColorStop(0.55, 'rgba(40,110,160,0.45)'); wg.addColorStop(1, 'rgba(120,200,240,0.12)');
+  ctx.fillStyle = wg; circle(ctx, hz.x, hz.y, hz.r); ctx.fill();
+  ctx.strokeStyle = 'rgba(200,240,255,0.7)'; ctx.lineWidth = 3;
+  for (let i = 0; i < 4; i++) { // spiral arms
+    ctx.beginPath();
+    for (let k = 0; k <= 20; k++) {
+      const u = k / 20, a = -clock * 3 + i * (TAU / 4) + u * 4, rr = hz.r * (1 - u * 0.9);
+      const x = hz.x + Math.cos(a) * rr, y = hz.y + Math.sin(a) * rr;
+      if (k === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+    }
+    ctx.stroke();
+  }
+  ctx.strokeStyle = 'rgba(235,95,80,0.75)'; ctx.lineWidth = 2; circle(ctx, hz.x, hz.y, hz.r * 0.55); ctx.stroke();
+  ctx.restore();
+}
+
+// ---- ocean creature sprites (shared by enemies and bosses) ----
+function drawPufferShape(g, x, y, R, col, face, inflate) {
+  const sl = 4 + 8 * inflate;
+  g.strokeStyle = shade(col, -0.4); g.lineWidth = Math.max(2, R * 0.1); g.lineCap = 'round';
+  for (let i = 0; i < 14; i++) { const a = (i / 14) * TAU; g.beginPath(); g.moveTo(x + Math.cos(a) * R * 0.9, y + Math.sin(a) * R * 0.9); g.lineTo(x + Math.cos(a) * (R + sl), y + Math.sin(a) * (R + sl)); g.stroke(); }
+  const bx = x - Math.cos(face) * R, by = y - Math.sin(face) * R; // tail
+  g.fillStyle = shade(col, -0.2);
+  g.beginPath(); g.moveTo(bx, by); g.lineTo(bx - Math.cos(face - 0.5) * R * 0.6, by - Math.sin(face - 0.5) * R * 0.6); g.lineTo(bx - Math.cos(face + 0.5) * R * 0.6, by - Math.sin(face + 0.5) * R * 0.6); g.closePath(); g.fill();
+  g.fillStyle = col; circle(g, x, y, R); g.fill();
+  g.strokeStyle = 'rgba(0,0,0,0.4)'; g.lineWidth = 2.5; g.stroke();
+  g.fillStyle = 'rgba(255,250,225,0.35)'; g.beginPath(); g.ellipse(x, y + R * 0.3, R * 0.6, R * 0.4, 0, 0, TAU); g.fill();
+  for (let i = 0; i < 5; i++) { g.fillStyle = 'rgba(90,70,40,0.35)'; circle(g, x + Math.cos(i * 1.7) * R * 0.5, y - R * 0.2 + Math.sin(i * 2.3) * R * 0.3, R * 0.09); g.fill(); }
+  eyes(g, x, y, R, face, '#1b1b1f', 0.17);
+}
+function drawSharkShape(g, x, y, R, col, a, hammer) {
+  g.save(); g.translate(x, y); g.rotate(a);
+  const tail = Math.sin(clock * 10) * 0.25;
+  g.fillStyle = shade(col, -0.15);
+  g.save(); g.translate(-R * 1.15, 0); g.rotate(tail);
+  g.beginPath(); g.moveTo(0, 0); g.lineTo(-R * 0.7, -R * 0.65); g.lineTo(-R * 0.45, 0); g.lineTo(-R * 0.7, R * 0.65); g.closePath(); g.fill(); g.restore();
+  g.fillStyle = shade(col, -0.1); // side fins
+  g.beginPath(); g.moveTo(R * 0.1, -R * 0.55); g.lineTo(-R * 0.45, -R * 1.0); g.lineTo(-R * 0.3, -R * 0.45); g.closePath(); g.fill();
+  g.beginPath(); g.moveTo(R * 0.1, R * 0.55); g.lineTo(-R * 0.45, R * 1.0); g.lineTo(-R * 0.3, R * 0.45); g.closePath(); g.fill();
+  g.fillStyle = col; g.beginPath(); g.ellipse(0, 0, R * 1.35, R * 0.66, 0, 0, TAU); g.fill();
+  g.strokeStyle = 'rgba(0,0,0,0.4)'; g.lineWidth = 2.5; g.stroke();
+  g.fillStyle = 'rgba(235,240,245,0.35)'; g.beginPath(); g.ellipse(R * 0.2, 0, R * 0.9, R * 0.28, 0, 0, TAU); g.fill();
+  g.fillStyle = shade(col, -0.35); // dorsal fin seen from above
+  g.beginPath(); g.moveTo(R * 0.35, 0); g.lineTo(-R * 0.35, -R * 0.16); g.lineTo(-R * 0.35, R * 0.16); g.closePath(); g.fill();
+  if (hammer) {
+    g.fillStyle = col; g.beginPath(); g.ellipse(R * 1.25, 0, R * 0.3, R * 0.95, 0, 0, TAU); g.fill();
+    g.strokeStyle = 'rgba(0,0,0,0.4)'; g.stroke();
+    g.fillStyle = '#f2e6c0'; circle(g, R * 1.25, -R * 0.85, R * 0.1); g.fill(); circle(g, R * 1.25, R * 0.85, R * 0.1); g.fill();
+  } else {
+    g.fillStyle = '#1b1b1f'; circle(g, R * 0.95, -R * 0.3, R * 0.08); g.fill(); circle(g, R * 0.95, R * 0.3, R * 0.08); g.fill();
+  }
+  g.restore();
+}
+function drawJellyShape(g, x, y, R, col, glow) {
+  g.strokeStyle = col; g.globalAlpha = 0.75; g.lineWidth = Math.max(2, R * 0.12); g.lineCap = 'round';
+  for (let i = 0; i < 7; i++) {
+    const x0 = x + (i - 3) * R * 0.26;
+    g.beginPath(); g.moveTo(x0, y + R * 0.2);
+    for (let k = 1; k <= 5; k++) g.lineTo(x0 + Math.sin(clock * 3 + i + k) * R * 0.18, y + R * 0.2 + k * R * 0.32);
+    g.stroke();
+  }
+  g.globalAlpha = 0.9;
+  g.fillStyle = col; g.beginPath(); g.arc(x, y, R, Math.PI, 0); g.quadraticCurveTo(x, y + R * 0.45, x - R, y); g.fill();
+  g.globalAlpha = 1;
+  g.fillStyle = `rgba(255,255,255,${0.25 + 0.2 * glow})`; g.beginPath(); g.ellipse(x, y - R * 0.35, R * 0.55, R * 0.3, 0, 0, TAU); g.fill();
+  if (glow > 0) { g.strokeStyle = `rgba(230,210,255,${glow})`; g.lineWidth = 3; circle(g, x, y, R + 6); g.stroke(); }
+}
+function drawCrabShape(g, x, y, R, col, face) {
+  const ux = Math.cos(face), uy = Math.sin(face), px = -uy, py = ux;
+  g.strokeStyle = shade(col, -0.3); g.lineWidth = Math.max(2, R * 0.12); g.lineCap = 'round';
+  for (const s of [-1, 1]) for (let k = 0; k < 3; k++) {
+    const bx = x + px * s * R * 0.8 - ux * (k - 1) * R * 0.35, by = y + py * s * R * 0.8 - uy * (k - 1) * R * 0.35;
+    const wig = Math.sin(clock * 10 + k + s) * R * 0.08;
+    g.beginPath(); g.moveTo(bx, by); g.lineTo(bx + px * s * R * 0.55 + wig, by + py * s * R * 0.55 - ux * R * 0.15); g.stroke();
+  }
+  for (const s of [-1, 1]) { // claws
+    const cx = x + ux * R * 1.05 + px * s * R * 0.6, cy = y + uy * R * 1.05 + py * s * R * 0.6;
+    g.fillStyle = shade(col, 0.08); circle(g, cx, cy, R * 0.38); g.fill();
+    g.strokeStyle = 'rgba(0,0,0,0.4)'; g.lineWidth = 2; g.stroke();
+    g.strokeStyle = shade(col, -0.5); g.lineWidth = 2.5;
+    g.beginPath(); g.moveTo(cx, cy); g.lineTo(cx + ux * R * 0.38, cy + uy * R * 0.38); g.stroke();
+  }
+  g.fillStyle = col; g.beginPath(); g.ellipse(x, y, R * 1.1, R * 0.85, face + Math.PI / 2, 0, TAU); g.fill();
+  g.strokeStyle = 'rgba(0,0,0,0.4)'; g.lineWidth = 2.5; g.stroke();
+  g.fillStyle = 'rgba(255,230,210,0.3)'; g.beginPath(); g.ellipse(x - ux * R * 0.1, y - uy * R * 0.1, R * 0.6, R * 0.35, face + Math.PI / 2, 0, TAU); g.fill();
+  for (const s of [-1, 1]) { g.fillStyle = '#1b1b1f'; circle(g, x + ux * R * 0.7 + px * s * R * 0.25, y + uy * R * 0.7 + py * s * R * 0.25, R * 0.12); g.fill(); }
+}
+function drawEelShape(g, x, y, R, col, a, segs, crest) {
+  const ux = Math.cos(a), uy = Math.sin(a), px = -uy, py = ux;
+  for (let i = segs; i >= 1; i--) {
+    const off = i * R * 0.55, wave = Math.sin(clock * 6 - i * 0.7) * R * 0.35 * Math.min(1, i / 3);
+    const sx = x - ux * off + px * wave, sy = y - uy * off + py * wave, rr = R * (1 - i / (segs + 3));
+    g.fillStyle = i % 2 ? col : shade(col, -0.12); circle(g, sx, sy, rr); g.fill();
+    if (crest && i % 2 === 0) { g.fillStyle = '#9fd4e0'; g.beginPath(); g.moveTo(sx + px * rr, sy + py * rr); g.lineTo(sx + px * rr * 1.6 - ux * rr * 0.3, sy + py * rr * 1.6 - uy * rr * 0.3); g.lineTo(sx + px * rr - ux * rr * 0.6, sy + py * rr - uy * rr * 0.6); g.fill(); }
+  }
+  g.fillStyle = col; circle(g, x, y, R); g.fill();
+  g.strokeStyle = 'rgba(0,0,0,0.4)'; g.lineWidth = 2.5; g.stroke();
+  g.fillStyle = '#f2e6a0'; for (const s of [-1, 1]) { circle(g, x + ux * R * 0.45 + px * s * R * 0.35, y + uy * R * 0.45 + py * s * R * 0.35, R * 0.14); g.fill(); }
+  if (crest) { g.fillStyle = '#9fd4e0'; for (const s of [-1, 1]) { g.beginPath(); g.moveTo(x + px * s * R * 0.7, y + py * s * R * 0.7); g.lineTo(x - ux * R * 0.9 + px * s * R * 1.4, y - uy * R * 0.9 + py * s * R * 1.4); g.lineTo(x - ux * R * 0.3 + px * s * R * 0.6, y - uy * R * 0.3 + py * s * R * 0.6); g.fill(); } }
+}
+function drawSquidShape(g, x, y, R, col, face) {
+  g.strokeStyle = shade(col, -0.15); g.lineCap = 'round';
+  for (let i = 0; i < 8; i++) { // tentacles all around
+    const a0 = (i / 8) * TAU + 0.2;
+    g.lineWidth = R * 0.18;
+    g.beginPath(); g.moveTo(x + Math.cos(a0) * R * 0.6, y + Math.sin(a0) * R * 0.6);
+    for (let k = 1; k <= 5; k++) {
+      const a = a0 + Math.sin(clock * 2.5 + i + k * 0.8) * 0.25, rr = R * (0.6 + k * 0.28);
+      g.lineTo(x + Math.cos(a) * rr, y + Math.sin(a) * rr);
+    }
+    g.stroke();
+  }
+  const ux = Math.cos(face), uy = Math.sin(face);
+  g.fillStyle = col; g.beginPath(); g.ellipse(x - ux * R * 0.15, y - uy * R * 0.15, R * 1.05, R * 0.85, face, 0, TAU); g.fill();
+  g.strokeStyle = 'rgba(0,0,0,0.45)'; g.lineWidth = 3; g.stroke();
+  for (let i = 0; i < 6; i++) { g.fillStyle = 'rgba(255,220,240,0.25)'; circle(g, x + Math.cos(i * 1.3) * R * 0.5, y + Math.sin(i * 1.9) * R * 0.4, R * 0.1); g.fill(); }
+  eyes(g, x, y, R, face, '#f4e3a8', 0.19);
+}
+function drawFishShape(g, x, y, R, col, a) { // the Siren: flowing fins
+  g.save(); g.translate(x, y); g.rotate(a);
+  g.strokeStyle = shade(col, 0.2); g.lineWidth = 4; g.lineCap = 'round';
+  for (let i = -2; i <= 2; i++) {
+    g.beginPath(); g.moveTo(-R * 0.9, i * R * 0.12);
+    for (let k = 1; k <= 5; k++) g.lineTo(-R * 0.9 - k * R * 0.32, i * R * 0.25 + Math.sin(clock * 4 + k + i) * R * 0.18);
+    g.stroke();
+  }
+  g.fillStyle = shade(col, 0.1);
+  for (const s of [-1, 1]) { g.beginPath(); g.moveTo(0, s * R * 0.5); g.quadraticCurveTo(-R * 0.4, s * R * 1.4, -R * 0.8, s * R * 0.9); g.lineTo(-R * 0.3, s * R * 0.4); g.fill(); }
+  g.fillStyle = col; g.beginPath(); g.ellipse(0, 0, R * 1.1, R * 0.7, 0, 0, TAU); g.fill();
+  g.strokeStyle = 'rgba(0,0,0,0.4)'; g.lineWidth = 2.5; g.stroke();
+  g.fillStyle = '#f0e0c0'; for (let i = 0; i < 5; i++) { circle(g, R * 0.2 - i * R * 0.12, -R * 0.62 + Math.abs(i - 2) * R * 0.06, R * 0.09); g.fill(); } // shell crown
+  g.fillStyle = '#d8fff4'; circle(g, R * 0.7, -R * 0.25, R * 0.12); g.fill(); circle(g, R * 0.7, R * 0.25, R * 0.12); g.fill();
+  g.restore();
+}
+function drawSeahorseShape(g, x, y, R, col, face) {
+  const s = Math.cos(face) >= 0 ? 1 : -1;
+  g.strokeStyle = col; g.lineWidth = R * 0.45; g.lineCap = 'round';
+  g.beginPath(); g.arc(x - s * R * 0.1, y + R * 0.55, R * 0.45, -Math.PI / 2, Math.PI * 1.2 * s, s < 0); g.stroke(); // curled tail
+  g.fillStyle = col; g.beginPath(); g.ellipse(x, y, R * 0.55, R * 0.85, 0, 0, TAU); g.fill();
+  g.strokeStyle = 'rgba(0,0,0,0.4)'; g.lineWidth = 2; g.stroke();
+  g.fillStyle = col; circle(g, x + s * R * 0.15, y - R * 0.8, R * 0.45); g.fill(); g.stroke();
+  g.strokeStyle = col; g.lineWidth = R * 0.22; g.beginPath(); g.moveTo(x + s * R * 0.3, y - R * 0.8); g.lineTo(x + s * R * 0.95, y - R * 0.7); g.stroke(); // snout
+  g.fillStyle = shade(col, 0.2); g.beginPath(); g.moveTo(x - s * R * 0.45, y - R * 0.2); g.lineTo(x - s * R * 0.95, y + Math.sin(clock * 8) * R * 0.2); g.lineTo(x - s * R * 0.45, y + R * 0.3); g.fill(); // fin
+  g.fillStyle = '#1b1b1f'; circle(g, x + s * R * 0.25, y - R * 0.9, R * 0.1); g.fill();
+}
+
+// Draw a Tower 2 enemy. Returns false if the type isn't an ocean creature.
+function drawOceanEnemy(e, face, col) {
+  const g = ctx;
+  if (e.type === 'puffer') drawPufferShape(g, e.x, e.y, e.r, col, face, e.inflate);
+  else if (e.type === 'shark') {
+    const a = e.lunge > 0 || e.aimT > 0 ? Math.atan2(e.ldy, e.ldx) : (e.face ?? face);
+    if (e.aimT > 0) { g.strokeStyle = 'rgba(235,95,80,0.8)'; g.lineWidth = 2; circle(g, e.x, e.y, e.r + 6 + Math.sin(clock * 30) * 2); g.stroke(); }
+    drawSharkShape(g, e.x, e.y, e.r, col, a, false);
+  } else if (e.type === 'jelly') drawJellyShape(g, e.x, e.y, e.r, col, e.shockT < 0.6 ? 0.8 : 0);
+  else if (e.type === 'crab') drawCrabShape(g, e.x, e.y, e.r, col, face);
+  else if (e.type === 'eel') drawEelShape(g, e.x, e.y, e.r, col, e.face ?? face, 5, false);
+  else if (e.type === 'seahorse') drawSeahorseShape(g, e.x, e.y, e.r, col, face);
+  else return false;
+  return true;
+}
+
+function drawOceanBoss(b, face, col) {
+  const g = ctx, a = b.charging ? Math.atan2(b.cdy, b.cdx) : face;
+  if (b.shape === 'crab') drawCrabShape(g, b.x, b.y, b.r, col, face);
+  else if (b.shape === 'puffer') drawPufferShape(g, b.x, b.y, b.r, col, face, b.windup > 0 ? 1 : 0.4);
+  else if (b.shape === 'shark') drawSharkShape(g, b.x, b.y, b.r * 0.9, col, a, false);
+  else if (b.shape === 'hammer') drawSharkShape(g, b.x, b.y, b.r * 0.85, col, a, true);
+  else if (b.shape === 'jelly') drawJellyShape(g, b.x, b.y, b.r, col, b.windup > 0 ? 1 : 0.35);
+  else if (b.shape === 'squid') drawSquidShape(g, b.x, b.y, b.r * 0.8, col, face);
+  else if (b.shape === 'eel') drawEelShape(g, b.x, b.y, b.r * 0.75, col, a, b.final ? 12 : 9, b.final);
+  else if (b.shape === 'fish') drawFishShape(g, b.x, b.y, b.r, col, a);
+  if (b.enraged) { g.strokeStyle = `rgba(120,210,250,${0.5 + 0.4 * Math.sin(clock * 12)})`; g.lineWidth = 4; circle(g, b.x, b.y, b.r + 16); g.stroke(); }
+}
+
 // ===================== Game state =====================
 let state = 'menu';       // menu | customize | playing | paused | clear | over | win
 let G = null;
@@ -412,10 +890,12 @@ function startFloor(n) {
   const p = G.p;
   p.x = ROOM.w / 2; p.y = ROOM.h * 0.62; p.dash = null; p.spin = 0; p.stab = 0; p.hammerOut = false;
   G.cam.x = p.x; G.cam.y = p.y;
-  G.waves = Math.min(2 + Math.floor(n / 3), 5);
+  const L = localFloor(n);
+  G.waves = towerOf(n) === 2 ? Math.min(2 + Math.floor(L / 4), 4) : Math.min(2 + Math.floor(n / 3), 5);
   G.wave = 0; G.phase = 'intro'; G.phaseT = 1.6;
+  G.pool = null; G.hazards = []; G.tsunamis = []; G.ink = 0;
   buildFloor(n);
-  let sub = n === MAX_FLOOR ? 'The final floor' : `${G.waves} waves, then a boss`;
+  let sub = n === MAX_FLOOR ? 'The final floor' : n === TWIN_FLOOR ? 'Tower 1 finale' : `${G.waves} waves, then a boss`;
   const fresh = [];
   for (const [key, ch] of Object.entries(CHARACTERS)) {
     if (ch.unlockFloor && n >= ch.unlockFloor && !settings.unlocked[key]) { settings.unlocked[key] = true; fresh.push(ch.name); }
@@ -423,12 +903,30 @@ function startFloor(n) {
   if (n > settings.best) settings.best = n;
   saveSettings();
   if (fresh.length) sub = `${fresh.join(' & ')} crawler unlocked! Pick it in Customize Crawler`;
-  banner(`Floor ${n}`, sub);
+  if (n === TOWER2_FIRST) {
+    // Entrance of Tower 2: the Pool of Life comes first, the floor starts after the player uses it
+    G.phase = 'pool';
+    G.pool = { x: ROOM.w / 2, y: ROOM.h * 0.38, r: 74, used: false, fade: 1 };
+    banner('Tower 2', 'Step into the Pool of Life');
+  } else {
+    banner(floorLabel(n), sub);
+  }
   rebuildBossBars();
 }
 
 // ===================== Spawning =====================
 function enemyPool(n) {
+  if (towerOf(n) === 2) {
+    const L = localFloor(n), pool = ['puffer', 'puffer', 'crab'];
+    if (L >= 2) pool.push('shark', 'shark');
+    if (L >= 3) pool.push('jelly', 'jelly');
+    if (L >= 4) pool.push('eel');
+    if (L >= 5) pool.push('seahorse');
+    if (L >= 6) pool.push('eel', 'shark');
+    if (L >= 7) pool.push('crab', 'jelly');
+    if (L >= 9) pool.push('shark');
+    return pool;
+  }
   const pool = ['slime', 'slime'];
   if (n >= 2) pool.push('bat', 'bat');
   if (n >= 3) pool.push('skeleton', 'skeleton');
@@ -451,12 +949,14 @@ function spawnPos(minDist = 320) {
 
 function spawnWave() {
   const n = G.floor;
-  const count = Math.min(3 + n + G.wave, 16);
+  const count = towerOf(n) === 2 ? Math.min(4 + localFloor(n) + G.wave, 16) : Math.min(3 + n + G.wave, 16);
   const pool = enemyPool(n);
   let healers = 0;
   for (let i = 0; i < count; i++) {
     let type = pool[randi(0, pool.length - 1)];
-    if (type === 'healer') { if (healers >= 2) type = 'slime'; else healers++; }
+    if (type === 'healer' || type === 'seahorse') {
+      if (healers >= 2) type = towerOf(n) === 2 ? 'puffer' : 'slime'; else healers++;
+    }
     const pos = spawnPos();
     G.spawns.push({ type, x: pos.x, y: pos.y, t: 0.8 + i * 0.07, max: 0.8 + i * 0.07, r: ENEMY[type].r });
   }
@@ -464,23 +964,25 @@ function spawnWave() {
 
 function makeEnemy(type, x, y) {
   const d = ENEMY[type], f = G.floor;
-  const hpM = 1 + 0.2 * (f - 1), dmM = 1 + 0.09 * (f - 1);
+  const hpM = 1 + 0.2 * (f - 1), dmM = 1 + 0.09 * (dmgFloor(f) - 1);
   const hp = Math.round(d.hp * hpM);
   return {
     type, x, y, r: d.r, hp, maxHp: hp, speed: d.speed * (1 + 0.02 * (f - 1)), dmg: Math.round(d.dmg * dmM),
     color: d.color, kx: 0, ky: 0, flash: 0, freeze: 0, stun: 0, slow: 0, hitCd: 0.6,
     shootT: rand(1.2, 2.6), healT: rand(1.5, 3), wob: rand(0, TAU), keep: d.keep || 0, boss: false, dead: false,
+    armor: d.armor || 0, dashT: rand(1.5, 3), shockT: rand(2, 3.5), inflate: 0, baseR: d.r, poisonDps: d.poison ? Math.max(2, Math.round(d.poison * dmM)) : 0,
   };
 }
 
 function makeBoss(def, x, y) {
-  const f = G.floor;
-  const hp = f === MAX_FLOOR ? 1600 : 300 + 165 * f;
+  const f = G.floor, df = dmgFloor(f), L = localFloor(f);
+  let hp = f === TWIN_FLOOR ? 1600 : 300 + 165 * f;
+  if (def.final) hp = Math.round(hp * 1.6);
   return {
-    type: 'boss', name: def.name, x, y, r: def.r, hp, maxHp: hp, color: def.color,
-    speed: 58 + 3 * f, dmg: 12 + 2 * f, projDmg: Math.round(6 + 1.5 * f), aoeDmg: Math.round(15 + 2.5 * f),
-    attacks: def.attacks, minion: def.minion || 'slime', ai: 0,
-    interval: f === MAX_FLOOR ? 2.5 : Math.max(1.7, 3.3 - 0.16 * f),
+    type: 'boss', name: def.name, shape: def.shape || null, x, y, r: def.r, hp, maxHp: hp, color: def.color,
+    speed: 58 + 3 * df, dmg: Math.round(12 + 2 * df), projDmg: Math.round(6 + 1.5 * df), aoeDmg: Math.round(15 + 2.5 * df),
+    attacks: def.attacks, minion: def.minion || 'slime', ai: 0, final: !!def.final, enraged: false,
+    interval: f === TWIN_FLOOR ? 2.5 : towerOf(f) === 2 ? Math.max(1.35, 2.5 - 0.11 * L) : Math.max(1.7, 3.3 - 0.16 * f),
     atkT: 1.6, windup: 0, pending: null, lock: 0, charging: false, cdx: 0, cdy: 0, chargeLeft: 0,
     kx: 0, ky: 0, flash: 0, freeze: 0, stun: 0, slow: 0, hitCd: 0.6, wob: 0, boss: true, dead: false,
   };
@@ -488,7 +990,7 @@ function makeBoss(def, x, y) {
 
 function queueBosses() {
   const p = G.p;
-  const defs = G.floor === MAX_FLOOR ? TWINS : [BOSSES[G.floor]];
+  const defs = G.floor === TWIN_FLOOR ? TWINS : towerOf(G.floor) === 2 ? [BOSSES2[localFloor(G.floor)]] : [BOSSES[G.floor]];
   // spawn on the far side of the room from the player
   const bx = clamp(ROOM.w - p.x, 160, ROOM.w - 160), by = clamp(ROOM.h - p.y, 160, ROOM.h - 160);
   defs.forEach((def, i) => {
@@ -519,7 +1021,23 @@ function updateSpawns(dt) {
 // ===================== Phase flow =====================
 function updatePhase(dt) {
   const ph = G.phase;
-  if (ph === 'intro') {
+  if (ph === 'pool') {
+    const pl = G.pool, p = G.p;
+    if (!pl.used && Math.hypot(p.x - pl.x, p.y - pl.y) < pl.r + p.r * 0.3) {
+      pl.used = true;
+      const got = Math.round(p.maxHp - p.hp);
+      p.hp = p.maxHp; p.poison = 0;
+      addText(p.x, p.y - p.r - 8, got > 0 ? '+' + got : 'Full', GREEN, 34);
+      for (let i = 0; i < 3; i++) addRing(pl.x, pl.y, pl.r * 0.4, pl.r * (2 + i), 0.6 + i * 0.2, 'rgba(140,240,200,0.85)', 5);
+      for (let i = 0; i < 30; i++) G.fx.push({ kind: 'spark', x: pl.x + rand(-pl.r, pl.r), y: pl.y + rand(-pl.r * 0.6, pl.r * 0.6), vy: rand(-90, -40), t: 0, life: rand(0.8, 1.6) });
+      banner('Health fully restored', 'The Pool of Life');
+      G.phaseT = 2.2;
+    }
+    if (pl.used) {
+      G.phaseT -= dt; pl.fade = Math.max(0, pl.fade - dt * 0.6);
+      if (G.phaseT <= 0) { G.phase = 'intro'; G.phaseT = 1.4; banner(floorLabel(G.floor), `${G.waves} waves, then a boss`); }
+    }
+  } else if (ph === 'intro') {
     G.phaseT -= dt;
     if (G.phaseT <= 0) { G.phase = 'waves'; G.phaseT = 0; }
   } else if (ph === 'waves') {
@@ -533,8 +1051,9 @@ function updatePhase(dt) {
           G.phaseT = 1.0;
         } else {
           G.phase = 'boss';
-          const names = G.floor === MAX_FLOOR ? 'Ember King & Frost King' : BOSSES[G.floor].name;
-          banner(G.floor === MAX_FLOOR ? 'TWIN KINGS' : 'BOSS', names);
+          const f = G.floor;
+          const names = f === TWIN_FLOOR ? 'Ember King & Frost King' : towerOf(f) === 2 ? BOSSES2[localFloor(f)].name : BOSSES[f].name;
+          banner(f === TWIN_FLOOR ? 'TWIN KINGS' : f === MAX_FLOOR ? 'FINAL BOSS' : 'BOSS', names);
           queueBosses();
         }
       }
@@ -558,7 +1077,8 @@ function floorCleared() {
   const ch = clearHeal();
   healPlayer(ch);
   bossBarsEl.innerHTML = '';
-  banner(G.floor === MAX_FLOOR ? 'Victory!' : `Floor ${G.floor} cleared`, `+${ch} health`);
+  G.hazards = []; G.ink = 0; G.p.poison = 0;
+  banner(G.floor === MAX_FLOOR ? 'Victory!' : `${floorLabel(G.floor)} cleared`, `+${ch} health`);
 }
 
 // ===================== Combat helpers =====================
@@ -576,7 +1096,7 @@ function puff(x, y, color, n = 8) {
 
 function hurtPlayer(amt) {
   const p = G.p;
-  if (p.invuln > 0 || G.dead || G.phase === 'cleared' || G.phase === 'done') return;
+  if (p.invuln > 0 || G.dead || G.phase === 'cleared' || G.phase === 'done' || G.phase === 'pool') return false;
   amt = Math.max(1, Math.round(amt));
   p.hp -= amt; p.invuln = 0.45; p.hurtFlash = 0.35;
   if (!reduceMotion) G.shake = Math.min(G.shake + 6, 12);
@@ -586,6 +1106,45 @@ function hurtPlayer(amt) {
     p.hp = 0; G.dead = true; G.deadT = 1.1;
     puff(p.x, p.y, p.color, 18);
   }
+  return true;
+}
+// Status effects from Tower 2 creatures
+function poisonPlayer(dps, secs = 4) {
+  const p = G.p;
+  p.poisonDps = p.poison > 0 ? Math.max(dps, p.poisonDps || 0) : dps;
+  p.poison = Math.max(p.poison || 0, secs);
+  if (!(p.poisonTick > 0)) p.poisonTick = 0.5;
+}
+function slowPlayer(secs) { G.p.slowT = Math.max(G.p.slowT || 0, secs); }
+function updatePlayerStatus(dt) {
+  const p = G.p;
+  if (p.slowT > 0) p.slowT -= dt;
+  if (p.poison > 0 && !G.dead) {
+    p.poison -= dt; p.poisonTick -= dt;
+    if (p.poisonTick <= 0) {
+      p.poisonTick = 0.5;
+      const dmg = Math.max(1, Math.round(p.poisonDps * 0.5));
+      if (G.phase !== 'cleared' && G.phase !== 'done' && G.phase !== 'pool') {
+        p.hp -= dmg;   // poison ticks ignore the short hit-invulnerability
+        addText(p.x + rand(-10, 10), p.y - p.r - 4, '-' + dmg, RED, 20);
+        if (Math.random() < 0.6) G.fx.push({ kind: 'bubble', x: p.x + rand(-10, 10), y: p.y, vy: -50, t: 0, life: 0.6, color: 'rgba(150,220,110,0.8)' });
+        if (p.hp <= 0) { p.hp = 0; G.dead = true; G.deadT = 1.1; puff(p.x, p.y, p.color, 18); }
+      }
+    }
+  }
+  if (G.ink > 0) G.ink -= dt;
+  // whirlpools: pull toward the center, hurt in the middle
+  for (const hz of G.hazards) {
+    hz.t += dt;
+    const dx = hz.x - p.x, dy = hz.y - p.y, d = Math.hypot(dx, dy) || 1;
+    if (d < hz.r + p.r) {
+      const pull = 150 * (1 - d / (hz.r + p.r));
+      p.x += (dx / d) * pull * dt; p.y += (dy / d) * pull * dt;
+      hz.tick -= dt;
+      if (d < hz.r * 0.55 && hz.tick <= 0) { hz.tick = 0.5; hurtPlayer(hz.dmg); }
+    }
+  }
+  G.hazards = G.hazards.filter((hz) => hz.t < hz.life);
 }
 function healPlayer(amt) {
   const p = G.p, before = p.hp;
@@ -598,6 +1157,7 @@ function healPlayer(amt) {
 // false for burn ticks and static chains so effects don't trigger themselves.
 function hitEnemy(e, amt, fromX, fromY, kb = 0, proc = true) {
   if (e.dead) return;
+  if (e.armor) amt *= 1 - e.armor;
   amt = Math.max(1, Math.round(amt));
   e.hp -= amt; e.flash = 0.12;
   addText(e.x + rand(-8, 8), e.y - e.r - 4, '-' + amt, RED, proc ? (e.boss ? 26 : 22) : 19);
@@ -616,7 +1176,7 @@ function hitEnemy(e, amt, fromX, fromY, kb = 0, proc = true) {
       }
     }
   }
-  if (kb && !e.boss) {
+  if (kb && !e.boss && !e.armor) {
     const a = Math.atan2(e.y - fromY, e.x - fromX);
     e.kx += Math.cos(a) * kb; e.ky += Math.sin(a) * kb;
   }
@@ -648,13 +1208,18 @@ function nearestEnemy(x, y, maxD) {
   return best;
 }
 
-function shoot(x, y, a, speed, dmg, r = 8, color = '#e0c27a', kind = 'orb') {
-  G.projs.push({ x, y, vx: Math.cos(a) * speed, vy: Math.sin(a) * speed, r, dmg, hostile: true, life: 4, color, kind, a });
+function shoot(x, y, a, speed, dmg, r = 8, color = '#e0c27a', kind = 'orb', effect = null) {
+  G.projs.push({ x, y, vx: Math.cos(a) * speed, vy: Math.sin(a) * speed, r, dmg, hostile: true, life: 4, color, kind, a, effect, wob: rand(0, TAU) });
 }
 
 // ===================== Player actions =====================
 function canAct() { return state === 'playing' && G && !G.dead && G.phase !== 'done'; }
 
+function fireTrident(p, a, dmg, range) {
+  const speed = 760;
+  G.projs.push({ x: p.x + Math.cos(a) * p.r, y: p.y + Math.sin(a) * p.r, vx: Math.cos(a) * speed, vy: Math.sin(a) * speed,
+    r: 11, dmg, friendly: true, pierce: true, hit: new Set(), life: range / speed, max: range / speed, kind: 'trident', a });
+}
 function fireArrow(x, y, a, dmg, speed = 820, range = 460, pierce = false) {
   G.projs.push({ x, y, vx: Math.cos(a) * speed, vy: Math.sin(a) * speed, r: 8, dmg, friendly: true, pierce,
     hit: new Set(), life: (pierce ? range * 1.4 : range) / speed, kind: 'parrow', a, power: pierce });
@@ -672,6 +1237,13 @@ function playerAttack() {
   const lvl = weaponLevel(p);
   const base = w.dmg * ch.dmgMul * strMul() * weaponMul(lvl);
   const power = lvl >= WEAPON_MAX_LVL && (++p.atkCount % POWER_EVERY === 0);
+  if (p.weapon === 'trident') {
+    // Trident: thrown, pierces every enemy in its path; level-3 power throws 3 in a fan
+    const angles = power ? [-0.24, 0, 0.24] : [0];
+    for (const da of angles) fireTrident(p, p.face + da, base * rand(0.92, 1.08), w.range + 40);
+    if (power) addRing(p.x, p.y, p.r, p.r + 30, 0.3, 'rgba(120,220,240,0.9)', 3);
+    return;
+  }
   if (w.ranged) {
     // Bow: one heavy arrow at the closest enemy in range (or straight ahead); every 5th pierces at level 3
     fireArrow(p.x + Math.cos(p.face) * p.r, p.y + Math.sin(p.face) * p.r, p.face,
@@ -810,6 +1382,12 @@ function useAbility(slot) {
       const a = t ? Math.atan2(t.y - p.y, t.x - p.x) : p.face;
       p.face = a; p.swing = p.swingDur = 0.2; p.swingA = a;
       for (let i = -3; i <= 3; i++) fireArrow(p.x, p.y, a + i * 0.13, 45 * s * dm, 860, 520);
+    } else if (id === 'tsunami') {
+      // expanding wave: each enemy is hit once as the wave front reaches it; damage falls off with distance
+      G.tsunamis.push({ x: p.x, y: p.y, r: p.r, max: 340, speed: 560, hit: new Set(), dmg: 150 * s * dm * weaponMul(weaponLevel(p)) });
+      addRing(p.x, p.y, 10, 70, 0.35, 'rgba(220,245,255,0.95)', 8);
+      for (let i = 0; i < 24; i++) { const a = rand(0, TAU), sp = rand(120, 260); G.fx.push({ kind: 'drop', x: p.x, y: p.y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, t: 0, life: rand(0.4, 0.8) }); }
+      if (!reduceMotion) G.shake = Math.min(G.shake + 6, 12);
     } else if (id === 'bolt') {
       const targets = liveEnemies()
         .map((e) => ({ e, d: dist(p, e) })).filter((o) => o.d < 650)
@@ -863,7 +1441,7 @@ function updatePlayer(dt) {
     if (kv.x || kv.y) { mx = kv.x; my = kv.y; }
     const m = Math.hypot(mx, my);
     if (m > 1) { mx /= m; my /= m; }
-    const spd = p.speed * (1 + 0.12 * perk('speed'));
+    const spd = p.speed * (1 + 0.12 * perk('speed')) * (p.slowT > 0 ? 0.6 : 1);
     p.x += mx * spd * dt; p.y += my * spd * dt;
     p.moving = m > 0.12;
     if (p.moving) {
@@ -920,15 +1498,54 @@ function updateEnemy(e, dt) {
     if (d < e.keep - 50) { vx = -vx; vy = -vy; }
     else if (d < e.keep + 30) { const s = Math.sin(e.wob) > 0 ? 1 : -1; const tx = -vy * s, ty = vx * s; vx = tx * 0.55; vy = ty * 0.55; }
   }
+  if (e.type === 'shark' && e.lunge > 0) { // mid-lunge: fast straight line
+    e.lunge -= dt; e.x += e.ldx * 520 * dt; e.y += e.ldy * 520 * dt; clampToRoom(e);
+    if (d < e.r + p.r && e.hitCd <= 0) { hurtPlayer(e.dmg * 1.3); e.hitCd = 1.05; }
+    return;
+  }
+  if (e.type === 'shark' && e.aimT > 0) { e.aimT -= dt; if (e.aimT <= 0) { e.lunge = 0.45; } return; }
+  if (e.type === 'jelly') { e.wob += dt * 2; vx = vx * 0.6 + Math.cos(e.wob) * 0.5; vy = vy * 0.6 + Math.sin(e.wob * 1.3) * 0.5; }
+  if (e.type === 'crab') { e.wob += dt * 3; const s = Math.sin(e.wob) * 0.9; const ox = -vy * s, oy = vx * s * 0.5; vx += ox; vy += oy; }
+  if (e.type === 'puffer') {
+    const want = d < 120 ? 1 : 0;
+    e.inflate = clamp(e.inflate + (want ? dt * 3 : -dt * 1.2), 0, 1);
+    e.r = e.baseR * (1 + 0.6 * e.inflate);
+  }
   if (e.type === 'bat') {
     e.wob += dt * 6;
     const s = Math.sin(e.wob) * 0.75;
     const ox = -vy * s, oy = vx * s; vx += ox; vy += oy;
   }
-  e.x += vx * sp * dt; e.y += vy * sp * dt;
+  const spMul = e.type === 'puffer' ? 1 - 0.5 * e.inflate : 1;
+  e.x += vx * sp * spMul * dt; e.y += vy * sp * spMul * dt;
   clampToRoom(e);
+  if (e.type === 'shark' || e.type === 'eel') e.face = Math.atan2(vy, vx);
 
-  if (d < e.r + p.r && e.hitCd <= 0) { hurtPlayer(e.dmg); e.hitCd = 1.05; }
+  if (d < e.r + p.r && e.hitCd <= 0) {
+    const hit = hurtPlayer(e.dmg); e.hitCd = 1.05;
+    if (hit && e.type === 'puffer') poisonPlayer(e.poisonDps);
+  }
+
+  if (e.type === 'shark') {
+    e.dashT -= dt;
+    if (e.dashT <= 0 && d < 430 && d > 90) {
+      e.dashT = rand(2.6, 3.6); e.aimT = 0.5;
+      const a = Math.atan2(dy, dx); e.ldx = Math.cos(a); e.ldy = Math.sin(a); e.face = a;
+      G.tele.push({ type: 'line', x: e.x, y: e.y, a, len: 260, w: e.r * 1.6, t: 0, dur: 0.5, dmg: 0 });
+    }
+  } else if (e.type === 'jelly') {
+    e.shockT -= dt;
+    if (e.shockT <= 0 && d < 220) {
+      e.shockT = rand(3.2, 4.2);
+      G.tele.push({ type: 'circle', x: e.x, y: e.y, r: 95, t: 0, dur: 0.85, dmg: Math.round(e.dmg * 1.5), style: 'shock', onHit: () => slowPlayer(1.2) });
+    }
+  } else if (e.type === 'eel') {
+    e.shootT -= dt;
+    if (e.shootT <= 0 && d < 560) {
+      shoot(e.x, e.y, Math.atan2(dy, dx), 300, e.dmg, 7, '#e8e07a', 'zapbolt', 'slow');
+      e.shootT = rand(2.0, 2.8);
+    }
+  }
 
   if (e.type === 'archer') {
     e.shootT -= dt;
@@ -936,7 +1553,7 @@ function updateEnemy(e, dt) {
       shoot(e.x, e.y, Math.atan2(dy, dx), 270, e.dmg, 6, '#d9c48a', 'arrow');
       e.shootT = rand(1.8, 2.6);
     }
-  } else if (e.type === 'healer') {
+  } else if (e.type === 'healer' || e.type === 'seahorse') {
     e.healT -= dt;
     if (e.healT <= 0) {
       e.healT = 3.2;
@@ -950,7 +1567,7 @@ function updateEnemy(e, dt) {
           addText(o.x + rand(-8, 8), o.y - o.r - 4, '+' + got, GREEN, 22);
         }
       }
-      if (any) addRing(e.x, e.y, e.r, 200, 0.5, 'rgba(130,220,150,0.7)', 3);
+      if (any) addRing(e.x, e.y, e.r, 200, 0.5, e.type === 'seahorse' ? 'rgba(130,220,230,0.7)' : 'rgba(130,220,150,0.7)', 3);
     }
   }
 }
@@ -967,9 +1584,17 @@ function updateBoss(b, dt) {
     clampToRoom(b);
     if (b.chargeLeft <= 0 || hitWall) {
       b.charging = false;
+      if (b.afterCharge) { const f = b.afterCharge; b.afterCharge = null; f(); }
       if (hitWall) { addRing(b.x, b.y, b.r, b.r * 2, 0.35, 'rgba(200,180,150,0.8)', 4); if (!reduceMotion) G.shake = Math.min(G.shake + 5, 12); }
     }
     return;
+  }
+  if (b.boltsLeft > 0) {
+    b.boltT -= dt;
+    if (b.boltT <= 0) {
+      b.boltsLeft--; b.boltT = 0.22;
+      shoot(b.x, b.y, Math.atan2(dy, dx) + rand(-0.08, 0.08), 360, b.projDmg, 8, '#efe68a', 'zapbolt', 'slow');
+    }
   }
   if (b.lock > 0) { b.lock -= dt; return; }
   if (b.windup > 0) {
@@ -977,13 +1602,19 @@ function updateBoss(b, dt) {
     if (b.windup <= 0) bossAttack(b, b.pending);
     return;
   }
+  if (b.final && !b.enraged && b.hp < b.maxHp * 0.5) {
+    b.enraged = true; b.interval *= 0.75; b.speed *= 1.2;
+    banner('The Leviathan is enraged!', 'It attacks faster now');
+    addRing(b.x, b.y, b.r, b.r * 4, 0.8, 'rgba(120,200,240,0.9)', 8);
+  }
   const sp = b.speed * slowFactor(b);
   if (d > b.r + p.r + 6) { b.x += (dx / d) * sp * dt; b.y += (dy / d) * sp * dt; }
+  b.face = Math.atan2(dy, dx);
   clampToRoom(b);
   b.atkT -= dt * (b.slow > 0 ? 0.6 : 1);
   if (b.atkT <= 0) {
     b.pending = b.attacks[b.ai++ % b.attacks.length];
-    b.windup = b.pending === 'slam' || b.pending === 'rain' ? 0.25 : 0.55;
+    b.windup = ['slam', 'rain', 'shockrain', 'whirlpool', 'tidal'].includes(b.pending) ? 0.25 : 0.55;
     b.atkT = b.interval;
   }
 }
@@ -1004,6 +1635,32 @@ function bossAttack(b, kind) {
     for (let i = 0; i < n; i++) shoot(b.x, b.y, off + (i / n) * TAU, 210, b.projDmg, 9, '#e0a070');
   } else if (kind === 'spray') {
     for (let i = -2; i <= 2; i++) shoot(b.x, b.y, aim + i * 0.2, 260, b.projDmg, 9, '#d8b0e0');
+  } else if (kind === 'bubbles') {
+    for (let i = 0; i < 7; i++) shoot(b.x, b.y, aim + rand(-0.9, 0.9), rand(110, 170), b.projDmg, 15, 'rgba(200,235,255,0.55)', 'bubble');
+  } else if (kind === 'poisonspray') {
+    for (let i = -3; i <= 3; i++) shoot(b.x, b.y, aim + i * 0.16, 250, Math.round(b.projDmg * 0.8), 9, '#8fd06a', 'orb', 'poison');
+  } else if (kind === 'bolts') {
+    b.boltsLeft = 3; b.boltT = 0;
+  } else if (kind === 'shockrain') {
+    for (let i = 0; i < 5; i++) {
+      const x = clamp(p.x + (i === 0 ? 0 : rand(-220, 220)), 40, ROOM.w - 40);
+      const y = clamp(p.y + (i === 0 ? 0 : rand(-220, 220)), 40, ROOM.h - 40);
+      G.tele.push({ type: 'circle', x, y, r: 70, t: 0, dur: 0.95 + i * 0.15, dmg: Math.round(b.aoeDmg * 0.7), style: 'shock', onHit: () => slowPlayer(1.2) });
+    }
+  } else if (kind === 'ink') {
+    G.ink = 3.2;
+    for (let i = 0; i < 10; i++) G.fx.push({ kind: 'inkpuff', x: b.x + rand(-40, 40), y: b.y + rand(-40, 40), r: rand(30, 60), t: 0, life: rand(1, 1.6) });
+    for (let i = -2; i <= 2; i++) shoot(b.x, b.y, aim + i * 0.22, 240, b.projDmg, 9, '#3a2e3e');
+  } else if (kind === 'whirlpool') {
+    const x = clamp(p.x, 120, ROOM.w - 120), y = clamp(p.y, 120, ROOM.h - 120), dmg = Math.round(b.aoeDmg * 0.45);
+    G.tele.push({ type: 'circle', x, y, r: 140, t: 0, dur: 1.0, dmg: 0, style: 'water',
+      onDone: () => { if (G) G.hazards.push({ x, y, r: 140, t: 0, life: 3.2, tick: 0, dmg }); } });
+  } else if (kind === 'tidal') {
+    const vertical = Math.random() < 0.5, c = vertical ? p.x : p.y;
+    G.tele.push({ type: 'band', vertical, c, half: 70, t: 0, dur: 1.15, dmg: b.aoeDmg });
+  } else if (kind === 'charge2') {
+    b.extraCharges = 1;
+    bossAttack(b, 'charge');
   } else if (kind === 'charge') {
     const len = 520;
     b.lock = 0.8;
@@ -1012,6 +1669,7 @@ function bossAttack(b, kind) {
       onDone: () => {
         if (b.dead) return;
         b.charging = true; b.cdx = Math.cos(aim); b.cdy = Math.sin(aim); b.chargeLeft = len; b.hitCd = 0;
+        b.afterCharge = b.extraCharges > 0 ? () => { b.extraCharges--; bossAttack(b, 'charge'); } : null;
       },
     });
   } else if (kind === 'summon') {
@@ -1093,7 +1751,13 @@ function updateProjs(dt) {
     if (pr.kind === 'hammer' && pr.life <= 0) p.hammerOut = false;
     if (pr.life <= 0) continue;
     if (pr.hostile) {
-      if (Math.hypot(pr.x - p.x, pr.y - p.y) < pr.r + p.r - 2) { hurtPlayer(pr.dmg); pr.life = 0; }
+      if (pr.kind === 'bubble') { pr.wob += dt * 4; pr.x += Math.cos(pr.wob) * 30 * dt; pr.y += Math.sin(pr.wob * 0.7) * 30 * dt; }
+      if (Math.hypot(pr.x - p.x, pr.y - p.y) < pr.r + p.r - 2) {
+        const hit = hurtPlayer(pr.dmg); pr.life = 0;
+        if (hit && pr.effect === 'poison') poisonPlayer(Math.max(3, Math.round(pr.dmg * 0.3)));
+        if (hit && pr.effect === 'slow') slowPlayer(1.2);
+        if (pr.kind === 'bubble') addRing(pr.x, pr.y, pr.r, pr.r * 2, 0.3, 'rgba(200,235,255,0.8)', 2);
+      }
     } else {
       for (const e of G.enemies) {
         if (e.dead || pr.hit.has(e)) continue;
@@ -1107,15 +1771,46 @@ function updateProjs(dt) {
   G.projs = G.projs.filter((pr) => pr.life > 0);
 }
 
+function updateTsunamis(dt) {
+  for (const w of G.tsunamis) {
+    w.r += w.speed * dt;
+    const k = Math.min(1, w.r / w.max);
+    for (const e of G.enemies) {
+      if (e.dead || w.hit.has(e)) continue;
+      const d = Math.hypot(e.x - w.x, e.y - w.y);
+      if (d < w.r + e.r) {
+        w.hit.add(e);
+        const fall = Math.max(0.2, 1 - Math.min(1, d / w.max)); // 100% at the center down to 20% at the edge
+        hitEnemy(e, w.dmg * fall, w.x, w.y, 420 * fall);
+        for (let i = 0; i < 4; i++) G.fx.push({ kind: 'drop', x: e.x, y: e.y, vx: rand(-90, 90), vy: rand(-140, -40), t: 0, life: 0.5 });
+      }
+    }
+    w.done = k >= 1;
+  }
+  G.tsunamis = G.tsunamis.filter((w) => !w.done);
+}
+
 function updateTele(dt) {
   const p = G.p;
   for (const t of G.tele) {
     t.t += dt;
     if (t.t >= t.dur) {
       if (t.type === 'circle') {
-        if (Math.hypot(p.x - t.x, p.y - t.y) < t.r + p.r * 0.5) hurtPlayer(t.dmg);
-        addRing(t.x, t.y, t.r * 0.4, t.r * 1.1, 0.35, 'rgba(230,120,90,0.9)', 5);
-        puff(t.x, t.y, '#8a7a6a', 6);
+        if (Math.hypot(p.x - t.x, p.y - t.y) < t.r + p.r * 0.5 && t.dmg) { if (hurtPlayer(t.dmg) && t.onHit) t.onHit(); }
+        if (t.style === 'shock') {
+          addRing(t.x, t.y, t.r * 0.3, t.r * 1.05, 0.3, 'rgba(220,190,255,0.95)', 4);
+          for (let i = 0; i < 4; i++) G.fx.push({ kind: 'zap', x: t.x, y: t.y, x2: t.x + Math.cos(i * 1.6) * t.r, y2: t.y + Math.sin(i * 1.6) * t.r, t: 0, life: 0.2, seed: Math.random() });
+        } else if (t.style === 'water') {
+          addRing(t.x, t.y, t.r * 0.4, t.r * 1.1, 0.4, 'rgba(150,210,245,0.9)', 6);
+        } else {
+          addRing(t.x, t.y, t.r * 0.4, t.r * 1.1, 0.35, 'rgba(230,120,90,0.9)', 5);
+          puff(t.x, t.y, towerOf(G.floor) === 2 ? '#c9b88e' : '#8a7a6a', 6);
+        }
+      } else if (t.type === 'band') {
+        const inside = t.vertical ? Math.abs(p.x - t.c) < t.half + p.r * 0.5 : Math.abs(p.y - t.c) < t.half + p.r * 0.5;
+        if (inside) hurtPlayer(t.dmg);
+        G.fx.push({ kind: 'tide', c: t.c, half: t.half, vertical: t.vertical, t: 0, life: 0.6 });
+        if (!reduceMotion) G.shake = Math.min(G.shake + 6, 12);
       }
       if (t.onDone) t.onDone();
     }
@@ -1148,7 +1843,9 @@ function update(dt) {
   separate();
   for (const e of G.enemies) if (!e.dead) clampToRoom(e);
   updateProjs(dt);
+  updateTsunamis(dt);
   updateTele(dt);
+  updatePlayerStatus(dt);
   updateFx(dt);
   G.enemies = G.enemies.filter((e) => !e.dead);
   const k = 1 - Math.exp(-8 * dt);
@@ -1211,6 +1908,54 @@ function drawHero(g, x, y, r, color, charKey, face, flash = false) {
   }
 }
 
+function drawTridentShape(g, x, y, a, len, alpha, glow) {
+  g.save(); g.translate(x, y); g.rotate(a); g.globalAlpha = alpha; g.lineCap = 'round';
+  if (glow) { g.strokeStyle = 'rgba(120,220,240,0.35)'; g.lineWidth = 12; g.beginPath(); g.moveTo(-len * 0.5, 0); g.lineTo(len * 0.5, 0); g.stroke(); }
+  g.strokeStyle = '#2b3a40'; g.lineWidth = 6; g.beginPath(); g.moveTo(-len * 0.5, 0); g.lineTo(len * 0.36, 0); g.stroke();
+  g.strokeStyle = '#d9b45a'; g.lineWidth = 3.5; g.beginPath(); g.moveTo(-len * 0.5, 0); g.lineTo(len * 0.36, 0); g.stroke();
+  // three prongs
+  g.strokeStyle = '#bfe8f0'; g.lineWidth = 3.5;
+  g.beginPath(); g.moveTo(len * 0.3, -8); g.lineTo(len * 0.3, 8); g.stroke();
+  g.beginPath(); g.moveTo(len * 0.3, 0); g.lineTo(len * 0.56, 0); g.stroke();
+  g.beginPath(); g.moveTo(len * 0.3, -8); g.lineTo(len * 0.48, -8); g.stroke();
+  g.beginPath(); g.moveTo(len * 0.3, 8); g.lineTo(len * 0.48, 8); g.stroke();
+  g.fillStyle = '#e8fbff';
+  for (const [px, py] of [[len * 0.6, 0], [len * 0.52, -8], [len * 0.52, 8]]) { g.beginPath(); g.moveTo(px, py); g.lineTo(px - 6, py - 3); g.lineTo(px - 6, py + 3); g.closePath(); g.fill(); }
+  g.restore();
+}
+function drawTridentHeld(p) {
+  const w = WEAPONS.trident, max = w.rate * CHARACTERS[p.char].rateMul;
+  const ready = 1 - Math.min(1, p.atkCd / Math.max(max, 0.01)); // re-forms out of water after each throw
+  const a = p.face + (p.swing > 0 ? 0 : 0.55);
+  drawTridentShape(ctx, p.x + Math.cos(a) * (p.r + 10), p.y + Math.sin(a) * (p.r + 10), a, 54, 0.25 + 0.75 * ready, ready >= 1);
+}
+function drawTridentProj(pr) {
+  const a = Math.atan2(pr.vy, pr.vx);
+  // water trail
+  ctx.strokeStyle = 'rgba(150,215,240,0.45)'; ctx.lineWidth = 6; ctx.lineCap = 'round';
+  ctx.beginPath(); ctx.moveTo(pr.x - Math.cos(a) * 60, pr.y - Math.sin(a) * 60); ctx.lineTo(pr.x, pr.y); ctx.stroke();
+  if (Math.random() < 0.5) G.fx.push({ kind: 'drop', x: pr.x, y: pr.y, vx: rand(-40, 40), vy: rand(-40, 40), t: 0, life: 0.35 });
+  drawTridentShape(ctx, pr.x, pr.y, a, 58, 1, true);
+}
+function drawTsunami(w) {
+  const k = Math.min(1, w.r / w.max), a = 1 - k * 0.8;
+  ctx.save();
+  ctx.globalAlpha = a;
+  const g = ctx.createRadialGradient(w.x, w.y, Math.max(1, w.r - 46), w.x, w.y, w.r + 8);
+  g.addColorStop(0, 'rgba(40,120,180,0)'); g.addColorStop(0.6, 'rgba(60,150,210,0.55)'); g.addColorStop(1, 'rgba(200,240,255,0.9)');
+  ctx.fillStyle = g; circle(ctx, w.x, w.y, w.r + 8); ctx.fill();
+  // foamy crest
+  ctx.strokeStyle = 'rgba(245,252,255,0.95)'; ctx.lineWidth = 5;
+  ctx.beginPath();
+  for (let i = 0; i <= 48; i++) {
+    const t = (i / 48) * TAU, rr = w.r + Math.sin(t * 9 + clock * 12) * 6;
+    const x = w.x + Math.cos(t) * rr, y = w.y + Math.sin(t) * rr;
+    if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+  }
+  ctx.stroke();
+  ctx.restore();
+}
+
 function drawBow(p) {
   // Bow held toward the facing direction; string pulls back right after a shot
   const a = p.face, ux = Math.cos(a), uy = Math.sin(a), px = -uy, py = ux;
@@ -1233,6 +1978,7 @@ function drawBow(p) {
 
 function drawWeapon(p) {
   const w = WEAPONS[p.weapon];
+  if (p.weapon === 'trident') { drawTridentHeld(p); return; }
   if (w.ranged) { drawBow(p); return; }
   if (p.weapon === 'hammer' && p.hammerOut) return; // it's in the air
   if (p.stab > 0) {
@@ -1337,6 +2083,8 @@ function drawPlayer() {
   drawAttackMeter(p);
   const blink = p.hurtFlash > 0 && Math.floor(p.hurtFlash * 30) % 2 === 0;
   drawHero(ctx, p.x, p.y + bob, p.r, p.color, p.char, p.face, blink);
+  if (p.poison > 0) { ctx.strokeStyle = `rgba(140,215,90,${0.55 + 0.3 * Math.sin(clock * 8)})`; ctx.lineWidth = 3; circle(ctx, p.x, p.y, p.r + 3); ctx.stroke(); }
+  if (p.slowT > 0) { ctx.strokeStyle = 'rgba(200,170,255,0.8)'; ctx.lineWidth = 2; ctx.setLineDash([4, 4]); circle(ctx, p.x, p.y, p.r + 7); ctx.stroke(); ctx.setLineDash([]); }
   if (p.shield > 0) {
     ctx.fillStyle = 'rgba(200,215,235,0.16)'; circle(ctx, p.x, p.y, p.r + 12); ctx.fill();
     ctx.strokeStyle = `rgba(210,225,245,${0.5 + 0.4 * Math.sin(clock * 10)})`; ctx.lineWidth = 3; ctx.stroke();
@@ -1371,6 +2119,8 @@ function drawEnemy(e) {
     eyes(g, e.x, e.y, e.r, face, '#e9d38a', 0.17);
   } else if (e.type === 'boss') {
     drawBoss(e, face, col);
+  } else if (drawOceanEnemy(e, face, col)) {
+    // drawn above
   } else {
     g.fillStyle = col; circle(g, e.x, e.y, e.r); g.fill();
     g.strokeStyle = 'rgba(0,0,0,0.45)'; g.lineWidth = 2.5; g.stroke();
@@ -1430,6 +2180,7 @@ function drawBoss(b, face, col) {
     g.strokeStyle = `rgba(230,100,80,${0.4 + 0.5 * k})`; g.lineWidth = 5;
     circle(g, b.x, b.y, b.r + 10 + k * 6); g.stroke();
   }
+  if (b.shape) { drawOceanBoss(b, face, col); return; }
   // crown spikes
   g.fillStyle = shade(b.color, -0.3);
   const n = 7;
@@ -1450,10 +2201,23 @@ function drawBoss(b, face, col) {
 
 function drawTele(t) {
   const k = t.t / t.dur;
-  if (t.type === 'circle') {
+  if (t.type === 'circle' && t.style === 'water') {
+    ctx.fillStyle = 'rgba(80,160,220,0.16)'; circle(ctx, t.x, t.y, t.r); ctx.fill();
+    ctx.strokeStyle = 'rgba(160,215,250,0.9)'; ctx.lineWidth = 3;
+    ctx.setLineDash([10, 8]); ctx.lineDashOffset = -clock * 40; circle(ctx, t.x, t.y, t.r); ctx.stroke(); ctx.setLineDash([]);
+    ctx.strokeStyle = 'rgba(160,215,250,0.6)'; circle(ctx, t.x, t.y, t.r * (1 - k)); ctx.stroke();
+  } else if (t.type === 'circle') {
+    const shock = t.style === 'shock';
     ctx.fillStyle = 'rgba(200,60,50,0.16)'; circle(ctx, t.x, t.y, t.r); ctx.fill();
-    ctx.fillStyle = 'rgba(205,70,55,0.34)'; circle(ctx, t.x, t.y, t.r * k); ctx.fill();
-    ctx.strokeStyle = 'rgba(235,95,80,0.85)'; ctx.lineWidth = 3; circle(ctx, t.x, t.y, t.r); ctx.stroke();
+    ctx.fillStyle = shock ? 'rgba(180,90,200,0.34)' : 'rgba(205,70,55,0.34)'; circle(ctx, t.x, t.y, t.r * k); ctx.fill();
+    ctx.strokeStyle = shock ? 'rgba(220,120,240,0.9)' : 'rgba(235,95,80,0.85)'; ctx.lineWidth = 3; circle(ctx, t.x, t.y, t.r); ctx.stroke();
+  } else if (t.type === 'band') {
+    const x = t.vertical ? t.c - t.half : 0, y = t.vertical ? 0 : t.c - t.half;
+    const w = t.vertical ? t.half * 2 : ROOM.w, h = t.vertical ? ROOM.h : t.half * 2;
+    ctx.fillStyle = 'rgba(200,60,50,0.14)'; ctx.fillRect(x, y, w, h);
+    ctx.fillStyle = 'rgba(205,70,55,0.30)';
+    if (t.vertical) ctx.fillRect(x, 0, w, ROOM.h * k); else ctx.fillRect(0, y, ROOM.w * k, h);
+    ctx.strokeStyle = 'rgba(235,95,80,0.85)'; ctx.lineWidth = 3; ctx.strokeRect(x, y, w, h);
   } else {
     ctx.save(); ctx.translate(t.x, t.y); ctx.rotate(t.a);
     ctx.fillStyle = 'rgba(200,60,50,0.16)'; ctx.fillRect(0, -t.w / 2, t.len, t.w);
@@ -1475,6 +2239,23 @@ function drawSpawn(s) {
 }
 
 function drawProj(pr) {
+  if (pr.kind === 'bubble') {
+    ctx.fillStyle = 'rgba(190,230,255,0.25)'; circle(ctx, pr.x, pr.y, pr.r); ctx.fill();
+    ctx.strokeStyle = 'rgba(235,250,255,0.9)'; ctx.lineWidth = 2.5; ctx.stroke();
+    ctx.strokeStyle = 'rgba(235,95,80,0.6)'; ctx.lineWidth = 1.5; circle(ctx, pr.x, pr.y, pr.r + 3); ctx.stroke();
+    ctx.fillStyle = 'rgba(255,255,255,0.8)'; circle(ctx, pr.x - pr.r * 0.35, pr.y - pr.r * 0.35, pr.r * 0.22); ctx.fill();
+    return;
+  }
+  if (pr.kind === 'zapbolt') {
+    const a = Math.atan2(pr.vy, pr.vx);
+    ctx.strokeStyle = 'rgba(240,230,130,0.95)'; ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.moveTo(pr.x, pr.y);
+    for (let k = 1; k <= 4; k++) ctx.lineTo(pr.x - Math.cos(a) * k * 6 + Math.sin(clock * 40 + k) * 4, pr.y - Math.sin(a) * k * 6 + Math.cos(clock * 40 + k) * 4);
+    ctx.stroke();
+    ctx.fillStyle = '#fff6b0'; circle(ctx, pr.x, pr.y, pr.r * 0.8); ctx.fill();
+    return;
+  }
+  if (pr.kind === 'trident') { drawTridentProj(pr); return; }
   if (pr.kind === 'arrow') {
     const a = Math.atan2(pr.vy, pr.vx);
     ctx.strokeStyle = '#e8dcb5'; ctx.lineWidth = 3;
@@ -1533,6 +2314,33 @@ function drawProj(pr) {
 
 function drawFx(f) {
   const k = f.t / f.life;
+  if (f.kind === 'spark') {
+    ctx.globalAlpha = 1 - k; ctx.fillStyle = '#d8ffe8';
+    circle(ctx, f.x, f.y + f.vy * f.t, 3 * (1 - k * 0.5)); ctx.fill(); ctx.globalAlpha = 1; return;
+  }
+  if (f.kind === 'bubble') {
+    ctx.globalAlpha = 1 - k; ctx.strokeStyle = f.color; ctx.lineWidth = 2;
+    circle(ctx, f.x, f.y + f.vy * f.t, 4); ctx.stroke(); ctx.globalAlpha = 1; return;
+  }
+  if (f.kind === 'drop') {
+    ctx.globalAlpha = (1 - k) * 0.8; ctx.fillStyle = '#bfe8ff';
+    circle(ctx, f.x + f.vx * f.t, f.y + f.vy * f.t, 2.5); ctx.fill(); ctx.globalAlpha = 1; return;
+  }
+  if (f.kind === 'inkpuff') {
+    ctx.globalAlpha = 0.7 * (1 - k); ctx.fillStyle = '#1e1426';
+    circle(ctx, f.x, f.y, f.r * (1 + k)); ctx.fill(); ctx.globalAlpha = 1; return;
+  }
+  if (f.kind === 'tide') {
+    ctx.globalAlpha = 1 - k;
+    const x = f.vertical ? f.c - f.half : 0, y = f.vertical ? 0 : f.c - f.half;
+    const w = f.vertical ? f.half * 2 : ROOM.w, h = f.vertical ? ROOM.h : f.half * 2;
+    ctx.fillStyle = 'rgba(90,170,220,0.55)'; ctx.fillRect(x, y, w, h);
+    ctx.strokeStyle = 'rgba(240,252,255,0.9)'; ctx.lineWidth = 5;
+    ctx.beginPath();
+    if (f.vertical) for (let yy = 0; yy <= ROOM.h; yy += 20) ctx.lineTo(f.c + Math.sin(yy / 30 + clock * 8) * f.half * 0.8, yy);
+    else for (let xx = 0; xx <= ROOM.w; xx += 20) ctx.lineTo(xx, f.c + Math.sin(xx / 30 + clock * 8) * f.half * 0.8);
+    ctx.stroke(); ctx.globalAlpha = 1; return;
+  }
   if (f.kind === 'ring') {
     ctx.globalAlpha = 1 - k;
     ctx.strokeStyle = f.color; ctx.lineWidth = f.w;
@@ -1605,15 +2413,25 @@ function render() {
   ctx.translate(-cx, -cy);
   drawRoom(n);
   if (G) {
+    drawPool(G.pool);
+    for (const hz of G.hazards) drawHazard(hz);
     for (const t of G.tele) drawTele(t);
     for (const s of G.spawns) drawSpawn(s);
     const sorted = G.enemies.filter((e) => !e.dead).sort((a, b) => a.y - b.y);
     for (const e of sorted) drawEnemy(e);
     drawPlayer();
     for (const pr of G.projs) drawProj(pr);
+    for (const w of G.tsunamis) drawTsunami(w);
     for (const f of G.fx) drawFx(f);
   }
   ctx.restore();
+  if (G && G.ink > 0) { // Inkmaw / Kraken ink: dark water everywhere except a small circle around you
+    const px = (G.p.x - cx) * scale + ox + sx, py = (G.p.y - cy) * scale + oy + sy;
+    const ig = ctx.createRadialGradient(px, py, 70 * scale, px, py, 240 * scale);
+    const a = Math.min(1, G.ink) * 0.92;
+    ig.addColorStop(0, 'rgba(18,10,24,0)'); ig.addColorStop(1, `rgba(18,10,24,${a})`);
+    ctx.fillStyle = ig; ctx.fillRect(0, 0, W, H);
+  }
   if (G) {
     drawTexts(cx, cy, ox + sx, oy + sy);
     const p = G.p;
@@ -1662,16 +2480,19 @@ function updateHud() {
   const p = G.p;
   const hp = Math.ceil(p.hp);
   setIf('hp', hp + '/' + p.maxHp, () => { hpFill.style.width = (hp / p.maxHp) * 100 + '%'; hpText.textContent = `${hp} / ${p.maxHp}`; });
+  setIf('poison', p.poison > 0, (v) => hpFill.classList.toggle('poisoned', v));
   const rg = Math.round((G.regenT / REGEN_EVERY) * 100);
   setIf('rg', rg, () => { regenFill.style.width = rg + '%'; });
-  let info = `Floor ${G.floor} / ${MAX_FLOOR}`;
+  let info = towerOf(G.floor) === 2 ? `T2 · Floor ${localFloor(G.floor)}/${TOWER_FLOORS}` : `Floor ${G.floor} / ${TOWER_FLOORS}`;
+  if (G.phase === 'pool') info = 'Tower 2 · Pool of Life';
   if (G.phase === 'waves' || G.phase === 'intro') info += ` · Wave ${Math.max(1, G.wave)}/${G.waves}`;
   else if (G.phase === 'boss') info += ' · Boss';
   else if (G.phase === 'cleared' || G.phase === 'done') info += ' · Cleared';
   setIf('info', info, (v) => { floorInfo.textContent = v; });
   for (const b of G.bosses) if (b._bar) b._bar.style.width = Math.max(0, (b.hp / b.maxHp) * 100) + '%';
   const ch = CHARACTERS[p.char], w = WEAPONS[p.weapon];
-  setIf('ranged', !!w.ranged, (v) => document.body.classList.toggle('ranged', v));
+  setIf('ranged', !!w.ranged && p.weapon !== 'trident', (v) => document.body.classList.toggle('ranged', v));
+  setIf('trident', p.weapon === 'trident', (v) => document.body.classList.toggle('trident', v));
   updateAbilityButton(btnA1, p.cd1, ch.ability.cd, ch.ability.label);
   updateAbilityButton(btnA2, p.cd2, w.special.cd, w.special.label);
   btnA1.setAttribute('aria-label', `${ch.ability.name} (crawler ability)`);
@@ -1690,12 +2511,13 @@ function banner(t, s) {
 function hideBanner() { clearTimeout(bannerTimer); bannerEl.classList.remove('show'); }
 
 // ===================== Screens =====================
-const screens = ['menu', 'customize', 'notes', 'pause', 'clear', 'perks', 'over', 'win'];
+const screens = ['menu', 'customize', 'notes', 'pause', 'clear', 'perks', 'tower', 'over', 'win'];
 function setState(s) {
   state = s;
   for (const id of screens) $('#' + id).classList.toggle('show', id === s || (s === 'paused' && id === 'pause'));
   if (s === 'paused') $('#perkList').textContent = perkSummary();
   const inGame = s === 'playing' || s === 'paused' || s === 'clear' || s === 'perks';
+  if (s === 'tower') hideBanner();
   $('#hud').classList.toggle('hidden', !inGame);
   $('#controls').classList.toggle('hidden', s !== 'playing');
   if (s !== 'playing') releaseInputs();
@@ -1710,11 +2532,12 @@ function goMenu() {
 function fmtTime(t) { const m = Math.floor(t / 60), s = Math.floor(t % 60); return `${m}:${String(s).padStart(2, '0')}`; }
 
 function showOver() {
-  $('#overSub').textContent = `You fell on Floor ${G.floor} of ${MAX_FLOOR}.`;
+  $('#overSub').textContent = `You fell on ${floorLabelLong(G.floor)}.`;
   $('#overStats').textContent = `Enemies defeated: ${G.kills} · Time: ${fmtTime(G.time)}`;
   setState('over');
 }
 function showWin() {
+  $('#winSub').textContent = `You defeated the ${BOSSES2[TOWER_FLOORS].name} on Tower 2, Floor 10.`;
   $('#winStats').textContent = `Enemies defeated: ${G.kills} · Time: ${fmtTime(G.time)} · Health left: ${Math.ceil(G.p.hp)}`;
   setState('win');
 }
@@ -1734,7 +2557,7 @@ function weaponRows(w, other) {
 
 function showClear() {
   const cur = G.p.weapon;
-  const opts = Object.keys(WEAPONS).filter((k) => k !== cur);
+  const opts = Object.keys(WEAPONS).filter((k) => k !== cur && weaponAvailable(k));
   G.drop = opts[randi(0, opts.length - 1)];
   const p = G.p, cl = weaponLevel(p, cur), nl = weaponLevel(p, G.drop);
   const eff = (k, l) => ({ ...WEAPONS[k], dmg: Math.round(WEAPONS[k].dmg * weaponMul(l)) });
@@ -1742,7 +2565,8 @@ function showClear() {
   const lvTag = (l) => (l > 1 ? ` <span class="wlv">Lv ${l}</span>` : '');
   $('#clearTitle').textContent = `Floor ${G.floor} cleared!`;
   $('#clearSub').textContent = `Health: ${Math.ceil(G.p.hp)} / ${G.p.maxHp}`;
-  $('#dropText').innerHTML = `The boss dropped a <b>${nw.name}</b>.`;
+  $('#dropText').innerHTML = G.drop === 'trident' && !G.p.seenTrident ? `The boss dropped a <b>${nw.name}</b>. New Tower 2 weapon!` : `The boss dropped a <b>${nw.name}</b>.`;
+  if (G.drop === 'trident') G.p.seenTrident = true;
   $('#compare').innerHTML = `
     <div class="wcard"><div class="tag">Yours</div><div class="wname">${cw.name}${lvTag(cl)}</div>${weaponRows(cw)}
       <div class="spec"><b>${cw.special.name}:</b> ${cw.special.desc}</div></div>
@@ -1770,7 +2594,7 @@ function showPerks() {
   // Upgrade cards: one for the weapon you hold, plus one for a random other weapon,
   // so upgrading a weapon you don't have yet gives a reason to hope a boss drops it.
   if (weaponLevel(p) < WEAPON_MAX_LVL) pool.push('wup:' + p.weapon);
-  const others = Object.keys(WEAPONS).filter((k) => k !== p.weapon && weaponLevel(p, k) < WEAPON_MAX_LVL);
+  const others = Object.keys(WEAPONS).filter((k) => k !== p.weapon && weaponAvailable(k) && weaponLevel(p, k) < WEAPON_MAX_LVL);
   if (others.length) pool.push('wup:' + others[randi(0, others.length - 1)]);
   const picks = [];
   while (picks.length < 3 && pool.length) picks.push(pool.splice(randi(0, pool.length - 1), 1)[0]);
@@ -1844,6 +2668,7 @@ function choosePerk(id) {
   }
   if (id === 'health') { p.maxHp += 10 * gain; p.hp = Math.min(p.maxHp, p.hp + 10 * gain); }
   G.perkChoices = null; G.perkDouble = null;
+  if (G.floor === TOWER_FLOORS) { setState('tower'); return; }
   startFloor(G.floor + 1);
   setState('playing');
 }
@@ -2030,6 +2855,7 @@ document.addEventListener('dblclick', (e) => e.preventDefault());
 // Buttons
 $('#playBtn').addEventListener('click', newRun);
 $('#notesBtn').addEventListener('click', showNotes);
+$('#towerGo').addEventListener('click', () => { if (!G) return; startFloor(TOWER2_FIRST); setState('playing'); });
 $('#notesBack').addEventListener('click', () => setState('menu'));
 $('#customizeBtn').addEventListener('click', () => { viewKey = settings.char; buildCustomize(); setState('customize'); });
 $('#customizeDone').addEventListener('click', () => setState('menu'));
@@ -2065,7 +2891,7 @@ function updateVersionUI() {
 }
 function showNotes() {
   const esc = (t) => t.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  const label = { big: 'Big update', small: 'Small update', launch: 'Launch' };
+  const label = { major: 'Huge update', big: 'Big update', small: 'Small update', launch: 'Launch' };
   $('#notesList').innerHTML = PATCH_NOTES.map((n, i) => `
     <article class="note${i === 0 ? ' latest' : ''}">
       <div class="note-head"><span class="note-v">v${n.v}</span><span class="tag ${n.type}">${label[n.type]}</span>${i === 0 ? '<span class="tag now">Current</span>' : ''}</div>
@@ -2079,7 +2905,7 @@ function showNotes() {
 
 function updateMenuBest() {
   const el = $('#bestFloor');
-  if (el) el.textContent = settings.best > 0 ? `Best: Floor ${settings.best} of ${MAX_FLOOR}` : '';
+  if (el) el.textContent = settings.best > 0 ? `Best: ${floorLabelLong(Math.min(settings.best, MAX_FLOOR))}` : '';
 }
 // Show keybind badges on devices with a mouse, or as soon as a key is pressed
 const finePointer = window.matchMedia && window.matchMedia('(hover: hover) and (pointer: fine)').matches;

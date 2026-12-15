@@ -42,6 +42,7 @@
     <span class="key ka" aria-hidden="true">Space</span>
     <button id="btnAttack" class="atk" aria-label="Attack">
       <svg class="ico-bow" viewBox="0 0 48 48" aria-hidden="true"><path d="M14 6 Q40 24 14 42" fill="none" stroke="#c9a86a" stroke-width="4" stroke-linecap="round"/><path d="M14 6 L14 42" stroke="#e8eaed" stroke-width="1.5"/><path d="M8 24 L40 24" stroke="#e8eaed" stroke-width="3" stroke-linecap="round"/><path d="M42 24 L35 20 L35 28 Z" fill="#e8eaed"/></svg>
+      <svg class="ico-trident" viewBox="0 0 48 48" aria-hidden="true"><path d="M10 38 L32 16" stroke="#d9b45a" stroke-width="4" stroke-linecap="round"/><path d="M28 12 L36 20 M30 8 L40 18 M26 16 L32 22" stroke="#bfe8f0" stroke-width="3" stroke-linecap="round"/><path d="M33 7 L41 5 L39 13 Z M24 12 L28 10 L27 15 Z M36 24 L38 20 L33 21 Z" fill="#e8fbff"/></svg>
       <svg class="ico-sword" viewBox="0 0 48 48" aria-hidden="true"><path d="M38 6 L42 6 L42 10 L20 32 L16 28 Z" fill="#e8eaed"/><path d="M13 27 L21 35 L18 38 L10 30 Z" fill="#c9a86a"/><path d="M12 36 L8 40" stroke="#c9a86a" stroke-width="4" stroke-linecap="round"/></svg>
     </button>
   </div>
@@ -51,7 +52,7 @@
 <section id="menu" class="screen show">
   <div class="panel menu-panel">
     <h1 class="title">DUNGEON<br>CRAWLERS</h1>
-    <p class="tagline">Climb 10 floors. Beat every boss.</p>
+    <p class="tagline">Climb 2 towers. 20 floors. Beat every boss.</p>
     <p id="bestFloor" class="best"></p>
     <button id="playBtn" class="btn primary">Play</button>
     <button id="customizeBtn" class="btn">Customize Crawler</button>
@@ -65,7 +66,7 @@
 <section id="notes" class="screen">
   <div class="panel wide scrollable notes-panel">
     <h2>Patch Notes</h2>
-    <p class="sub notes-key"><span class="tag big">Big update</span> changes the middle number · <span class="tag small">Small update</span> changes the last number</p>
+    <p class="sub notes-key"><span class="tag major">Huge update</span> changes the first number · <span class="tag big">Big update</span> the middle · <span class="tag small">Small update</span> the last</p>
     <div id="notesList"></div>
     <div class="sticky-actions"><button id="notesBack" class="btn primary">Back</button></div>
   </div>
@@ -124,6 +125,19 @@
   </div>
 </section>
 
+<!-- Tower 2 announcement (between Floor 10 and Floor 11) -->
+<section id="tower" class="screen tower-screen">
+  <div class="tower-bubbles" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span></div>
+  <div class="panel tower-panel scrollable">
+    <p class="tower-kicker">Tower 1 conquered</p>
+    <h1 class="tower-title">TOWER 2</h1>
+    <p class="tower-sub">The Sunken Spire</p>
+    <p class="tower-desc">Ten floors beneath the waves. New sea creatures, ten new bosses, and a new weapon: the Trident.</p>
+    <p class="tower-desc pool-line">A Pool of Life waits at the entrance to restore your health.</p>
+    <button id="towerGo" class="btn primary ocean">Dive In</button>
+  </div>
+</section>
+
 <!-- Game over -->
 <section id="over" class="screen">
   <div class="panel">
@@ -138,8 +152,8 @@
 <!-- Victory -->
 <section id="win" class="screen">
   <div class="panel">
-    <h2 class="good">Tower Conquered!</h2>
-    <p class="sub">You defeated the Twin Kings on Floor 10.</p>
+    <h2 class="good">Both Towers Conquered!</h2>
+    <p id="winSub" class="sub"></p>
     <p id="winStats" class="stats"></p>
     <button id="winAgainBtn" class="btn primary">Play Again</button>
     <button id="winMenuBtn" class="btn">Main Menu</button>
