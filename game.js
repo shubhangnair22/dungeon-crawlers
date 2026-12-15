@@ -171,6 +171,8 @@ const TWINS = [
 // small update -> bump the last number (1.5.4 -> 1.5.5). The first number only changes when the owner says so.
 // Add new entries at the TOP; the game shows the first entry's version.
 const PATCH_NOTES = [
+  { v: '1.5.6', type: 'small', title: 'Patch notes fix', notes: [
+    'Older patch notes now use the names from that time (Characters, Classes, Stormsmith).' ] },
   { v: '1.5.5', type: 'small', title: 'Version numbers', notes: [
     'Added the version number and this Patch Notes screen.' ] },
   { v: '1.5.4', type: 'small', title: 'Pause button', notes: [
@@ -184,9 +186,9 @@ const PATCH_NOTES = [
   { v: '1.5.1', type: 'small', title: 'Storm tweaks', notes: [
     'Stormsmith is now called Storm.',
     'Storm Hammer cooldown lowered from 32s to 27s.' ] },
-  { v: '1.5.0', type: 'big', title: 'New crawler: Storm', notes: [
-    'Storm unlocks at Floor 7 and starts with the Hammer. Strongest crawler.',
-    'Storm Hammer: summons a lightning hammer that bounces around the room for 10 seconds.' ] },
+  { v: '1.5.0', type: 'big', title: 'New crawler: Stormsmith', notes: [
+    'Stormsmith unlocks at Floor 7 and starts with the Hammer. Strongest crawler.',
+    'Storm Hammer: summons a lightning hammer that bounces around the room for 10 seconds (32s cooldown).' ] },
   { v: '1.4.1', type: 'small', title: 'Crawlers', notes: [
     'Classes are now called Crawlers.',
     'Weapon upgrade cards can now upgrade weapons you are not holding. The level is kept for when a boss drops that weapon.' ] },
@@ -198,21 +200,22 @@ const PATCH_NOTES = [
     'Bow fires more slowly (1.15s between shots).',
     'Static chain damage now 25% at level 1, up to 50% at max level.' ] },
   { v: '1.3.1', type: 'small', title: 'Customize screen', notes: [
-    'Smaller crawler picker with one details panel, so it fits without scrolling.' ] },
+    'Smaller class picker with one details panel, so it fits without scrolling.' ] },
   { v: '1.3.0', type: 'big', title: 'Bow & Archer', notes: [
     'New weapon: Bow, with long range and high damage. Special: Arrow Volley.',
-    'New crawler: Archer, unlocks at Floor 2. Ability: Evasive Shot.' ] },
+    'New class: Archer, unlocks at Floor 2. Ability: Evasive Shot.',
+    'Characters are now called Classes (Customize Character is now Customize Class).' ] },
   { v: '1.2.1', type: 'small', title: 'Rainbow cards', notes: [
     'Rare rainbow power-up cards that upgrade two levels at once.' ] },
   { v: '1.2.0', type: 'big', title: 'Power-ups', notes: [
     'Pick 1 of 3 power-ups after each floor: Fire, Freeze, Static, Health, Strength, Speed, Lifesteal, Super Healer.' ] },
   { v: '1.1.0', type: 'big', title: 'Unlocks & keyboard', notes: [
     'Rogue unlocks at Floor 3, Mage at Floor 5. Best floor shown on the menu.',
-    'Rebalanced crawlers: Knight < Rogue < Mage.',
-    'Key hints on computers and an attack cooldown bar under your crawler.' ] },
+    'Rebalanced characters: Knight < Rogue < Mage.',
+    'Key hints on computers and an attack cooldown bar under your character.' ] },
   { v: '1.0.0', type: 'launch', title: 'Launch', notes: [
     '10 floors with a boss on each and twin bosses on Floor 10.',
-    'Knight, Rogue and Mage; 5 weapons; touch controls in portrait and landscape.' ] },
+    'Three characters (Knight, Rogue, Mage), 5 weapons, and touch controls in portrait and landscape.' ] },
 ];
 const VERSION = PATCH_NOTES[0].v;
 
