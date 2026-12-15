@@ -567,3 +567,11 @@ body.ranged .atk .ico-sword { display: none; }
 .atk .ico-trident { display: none; }
 body.trident .atk .ico-trident { display: block; }
 body.trident .atk .ico-sword, body.trident .atk .ico-bow { display: none; }
+
+/* Customize: Select button for the crawler you're viewing */
+.ci-select {
+  min-height: 40px; padding: 4px 18px; border-radius: 999px;
+  background: #6b5634; color: #fbf4e4; border: 2px solid var(--gold);
+  font-size: 16px; font-weight: 900;
+}
+.ci-select:active { transform: scale(0.96); filter: brightness(1.15); }

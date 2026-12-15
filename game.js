@@ -42,7 +42,7 @@ const ROOM = { w: 920, h: 920 };
 const WALL = 44;
 const REGEN_EVERY = 15, REGEN_AMT = 10, CLEAR_HEAL = 20, MAX_FLOOR = 20;
 // Two towers of 10 floors. Floor numbers run 1-20; Tower 2 shows them as its own Floor 1-10.
-const TOWER_FLOORS = 10, TWIN_FLOOR = 10, TOWER2_FIRST = 11;
+const TOWER_FLOORS = 10, TWIN_FLOOR = 10, TOWER2_FIRST = 11, POOL_HEAL_SECS = 3;
 function towerOf(n) { return n > TOWER_FLOORS ? 2 : 1; }
 function localFloor(n) { return n > TOWER_FLOORS ? n - TOWER_FLOORS : n; }
 function floorLabel(n) { return towerOf(n) === 2 ? `Tower 2 · Floor ${localFloor(n)}` : `Floor ${n}`; }
@@ -207,6 +207,9 @@ const TWINS = [
 // One push to GitHub = one update = one new entry here (everything changed since the last push).
 // Add new entries at the TOP; the game shows the first entry's version.
 const PATCH_NOTES = [
+  { v: '2.0.1', type: 'small', title: 'Fixes', notes: [
+    'The Pool of Life now heals you over 3 seconds, with a healing animation.',
+    'Customize Crawler: tapping a crawler shows its details. Only your chosen crawler says Selected; use the Select button to choose another.' ] },
   { v: '2.0.0', type: 'major', title: 'Tower 2: The Sunken Spire', notes: [
     'The game now has 20 floors. After beating Tower 1, a TOWER 2 screen leads you under the sea.',
     'A Pool of Life at the entrance of Tower 2 restores your health to full.',
@@ -1024,16 +1027,36 @@ function updatePhase(dt) {
   if (ph === 'pool') {
     const pl = G.pool, p = G.p;
     if (!pl.used && Math.hypot(p.x - pl.x, p.y - pl.y) < pl.r + p.r * 0.3) {
-      pl.used = true;
-      const got = Math.round(p.maxHp - p.hp);
-      p.hp = p.maxHp; p.poison = 0;
-      addText(p.x, p.y - p.r - 8, got > 0 ? '+' + got : 'Full', GREEN, 34);
-      for (let i = 0; i < 3; i++) addRing(pl.x, pl.y, pl.r * 0.4, pl.r * (2 + i), 0.6 + i * 0.2, 'rgba(140,240,200,0.85)', 5);
-      for (let i = 0; i < 30; i++) G.fx.push({ kind: 'spark', x: pl.x + rand(-pl.r, pl.r), y: pl.y + rand(-pl.r * 0.6, pl.r * 0.6), vy: rand(-90, -40), t: 0, life: rand(0.8, 1.6) });
-      banner('Health fully restored', 'The Pool of Life');
-      G.phaseT = 2.2;
+      // start a 3-second heal; health rises smoothly to full
+      pl.used = true; pl.healT = 0; pl.healDur = POOL_HEAL_SECS; pl.healFrom = p.hp; pl.shown = 0; pl.tick = 0;
+      p.poison = 0;
+      addRing(pl.x, pl.y, pl.r * 0.4, pl.r * 2, 0.6, 'rgba(140,240,200,0.85)', 5);
+      banner('Restoring health…', 'The Pool of Life');
     }
-    if (pl.used) {
+    if (pl.used && pl.healT < pl.healDur) {
+      pl.healT = Math.min(pl.healDur, pl.healT + dt);
+      const k = pl.healT / pl.healDur, ease = 1 - Math.pow(1 - k, 2);
+      const target = pl.healFrom + (p.maxHp - pl.healFrom) * ease;
+      if (target > p.hp) p.hp = target;
+      // green numbers twice a second for what was restored since the last one
+      pl.tick -= dt;
+      if (pl.tick <= 0 || pl.healT >= pl.healDur) {
+        pl.tick = 0.5;
+        const gained = Math.round(p.hp - pl.healFrom) - pl.shown;
+        if (gained > 0) { addText(p.x + rand(-10, 10), p.y - p.r - 8, '+' + gained, GREEN, 26); pl.shown += gained; }
+      }
+      // rising sparkles and bubbles around the player while healing
+      if (Math.random() < 0.7) G.fx.push({ kind: 'spark', x: p.x + rand(-26, 26), y: p.y + rand(0, 14), vy: rand(-110, -60), t: 0, life: rand(0.6, 1.1) });
+      if (Math.random() < 0.35) G.fx.push({ kind: 'bubble', x: p.x + rand(-20, 20), y: p.y + 10, vy: rand(-70, -40), t: 0, life: 0.8, color: 'rgba(170,255,225,0.85)' });
+      if (pl.healT >= pl.healDur) {
+        p.hp = p.maxHp;
+        for (let i = 0; i < 3; i++) addRing(p.x, p.y, p.r, p.r * (3 + i), 0.6 + i * 0.2, 'rgba(140,240,200,0.85)', 5);
+        for (let i = 0; i < 24; i++) G.fx.push({ kind: 'spark', x: p.x + rand(-30, 30), y: p.y + rand(-20, 20), vy: rand(-140, -60), t: 0, life: rand(0.8, 1.4) });
+        banner('Health fully restored', 'The Pool of Life');
+        G.phaseT = 1.8;
+      }
+    }
+    if (pl.used && pl.healT >= pl.healDur) {
       G.phaseT -= dt; pl.fade = Math.max(0, pl.fade - dt * 0.6);
       if (G.phaseT <= 0) { G.phase = 'intro'; G.phaseT = 1.4; banner(floorLabel(G.floor), `${G.waves} waves, then a boss`); }
     }
@@ -2083,6 +2106,22 @@ function drawPlayer() {
   drawAttackMeter(p);
   const blink = p.hurtFlash > 0 && Math.floor(p.hurtFlash * 30) % 2 === 0;
   drawHero(ctx, p.x, p.y + bob, p.r, p.color, p.char, p.face, blink);
+  const pl = G.pool;
+  if (pl && pl.used && pl.healT < pl.healDur) {
+    const k = pl.healT / pl.healDur;
+    // column of light and a spiral of green rings climbing the player
+    const col = ctx.createLinearGradient(p.x, p.y - 120, p.x, p.y + p.r);
+    col.addColorStop(0, 'rgba(170,255,225,0)'); col.addColorStop(1, 'rgba(170,255,225,0.45)');
+    ctx.fillStyle = col; ctx.fillRect(p.x - p.r - 6, p.y - 120, (p.r + 6) * 2, 120 + p.r);
+    for (let i = 0; i < 3; i++) {
+      const u = (clock * 0.9 + i / 3) % 1;
+      ctx.strokeStyle = `rgba(150,255,210,${0.8 * (1 - u)})`; ctx.lineWidth = 3;
+      ctx.beginPath(); ctx.ellipse(p.x, p.y + p.r * 0.6 - u * 70, p.r + 8, (p.r + 8) * 0.35, 0, 0, TAU); ctx.stroke();
+    }
+    // progress ring
+    ctx.strokeStyle = 'rgba(120,240,190,0.95)'; ctx.lineWidth = 4;
+    ctx.beginPath(); ctx.arc(p.x, p.y, p.r + 12, -Math.PI / 2, -Math.PI / 2 + TAU * k); ctx.stroke();
+  }
   if (p.poison > 0) { ctx.strokeStyle = `rgba(140,215,90,${0.55 + 0.3 * Math.sin(clock * 8)})`; ctx.lineWidth = 3; circle(ctx, p.x, p.y, p.r + 3); ctx.stroke(); }
   if (p.slowT > 0) { ctx.strokeStyle = 'rgba(200,170,255,0.8)'; ctx.lineWidth = 2; ctx.setLineDash([4, 4]); circle(ctx, p.x, p.y, p.r + 7); ctx.stroke(); ctx.setLineDash([]); }
   if (p.shield > 0) {
@@ -2724,23 +2763,22 @@ function buildCustomize() {
       lk.textContent = `Floor ${ch.unlockFloor}`;
       b.appendChild(lk);
     }
-    b.addEventListener('click', () => {
-      viewKey = key;
-      if (isUnlocked(key)) { settings.char = key; saveSettings(); }
-      buildCustomize();
-    });
+    b.addEventListener('click', () => { viewKey = key; buildCustomize(); }); // view only; the Select button chooses
     tiles.appendChild(b);
     drawPreview(cv, key, 52);
   }
   const ch = CHARACTERS[viewKey], open = isUnlocked(viewKey);
   const tag = !open ? `<span class="ci-tag lock">Locked · Floor ${ch.unlockFloor}</span>`
-    : settings.char === viewKey ? '<span class="ci-tag on">Selected</span>' : '';
+    : settings.char === viewKey ? '<span class="ci-tag on">Selected</span>'
+    : `<button class="ci-select" id="selectCrawler">Select</button>`;
   const stats = Object.entries(ch.stats)
     .map(([k, v]) => `<div class="ci-stat"><span>${k}</span><b>${dots(v)}</b></div>`).join('');
   $('#classInfo').innerHTML = `
     <div class="ci-head"><span class="ci-name">${ch.name}</span>${tag}</div>
     <div class="ci-stats">${stats}<div class="ci-stat"><span>Weapon</span><b class="w">${WEAPONS[ch.weapon].name}</b></div></div>
     <div class="ci-ab"><b>${ch.ability.name}</b> (${ch.ability.cd}s): ${ch.ability.desc}</div>`;
+  const sel = $('#selectCrawler');
+  if (sel) sel.addEventListener('click', () => { settings.char = viewKey; saveSettings(); buildCustomize(); });
   const cl = $('#colorList');
   cl.innerHTML = '';
   COLORS.forEach((c, i) => {
