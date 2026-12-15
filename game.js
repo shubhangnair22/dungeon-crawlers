@@ -166,9 +166,59 @@ const TWINS = [
   { name: 'Frost King', color: '#5f7896', r: 46, attacks: ['spray', 'slam', 'summon'], minion: 'archer' },
 ];
 
+// ===================== Version & patch notes =====================
+// Numbering: big update -> bump the middle number (1.5.0 -> 1.6.0);
+// small update -> bump the last number (1.5.4 -> 1.5.5). The first number only changes when the owner says so.
+// Add new entries at the TOP; the game shows the first entry's version.
+const PATCH_NOTES = [
+  { v: '1.5.5', type: 'small', title: 'Version numbers', notes: [
+    'Added the version number and this Patch Notes screen.' ] },
+  { v: '1.5.4', type: 'small', title: 'Pause button', notes: [
+    'Phones turned sideways: the pause button is smaller and further in the corner, so it is harder to tap by accident.' ] },
+  { v: '1.5.3', type: 'small', title: 'Landscape fix', notes: [
+    'Every menu can now scroll when it does not fit on a sideways phone.',
+    'Take / Keep buttons on the weapon screen stay pinned at the bottom.',
+    'Power-up cards sit three across when the phone is sideways.' ] },
+  { v: '1.5.2', type: 'small', title: 'Unlock fix', notes: [
+    'Crawlers now unlock from your best floor, even if you reached it before they were added.' ] },
+  { v: '1.5.1', type: 'small', title: 'Storm tweaks', notes: [
+    'Stormsmith is now called Storm.',
+    'Storm Hammer cooldown lowered from 32s to 27s.' ] },
+  { v: '1.5.0', type: 'big', title: 'New crawler: Storm', notes: [
+    'Storm unlocks at Floor 7 and starts with the Hammer. Strongest crawler.',
+    'Storm Hammer: summons a lightning hammer that bounces around the room for 10 seconds.' ] },
+  { v: '1.4.1', type: 'small', title: 'Crawlers', notes: [
+    'Classes are now called Crawlers.',
+    'Weapon upgrade cards can now upgrade weapons you are not holding. The level is kept for when a boss drops that weapon.' ] },
+  { v: '1.4.0', type: 'big', title: 'Weapon upgrades', notes: [
+    'Weapon upgrade cards on the power-up screen. Level 2: +30% damage.',
+    'Level 3 powers on every 5th attack: Sword and Axe stab, Bow pierces, Hammer boomerang, Spear sweep, Daggers throw.',
+    'Weapons keep their level if you swap away and back.' ] },
+  { v: '1.3.2', type: 'small', title: 'Balance', notes: [
+    'Bow fires more slowly (1.15s between shots).',
+    'Static chain damage now 25% at level 1, up to 50% at max level.' ] },
+  { v: '1.3.1', type: 'small', title: 'Customize screen', notes: [
+    'Smaller crawler picker with one details panel, so it fits without scrolling.' ] },
+  { v: '1.3.0', type: 'big', title: 'Bow & Archer', notes: [
+    'New weapon: Bow, with long range and high damage. Special: Arrow Volley.',
+    'New crawler: Archer, unlocks at Floor 2. Ability: Evasive Shot.' ] },
+  { v: '1.2.1', type: 'small', title: 'Rainbow cards', notes: [
+    'Rare rainbow power-up cards that upgrade two levels at once.' ] },
+  { v: '1.2.0', type: 'big', title: 'Power-ups', notes: [
+    'Pick 1 of 3 power-ups after each floor: Fire, Freeze, Static, Health, Strength, Speed, Lifesteal, Super Healer.' ] },
+  { v: '1.1.0', type: 'big', title: 'Unlocks & keyboard', notes: [
+    'Rogue unlocks at Floor 3, Mage at Floor 5. Best floor shown on the menu.',
+    'Rebalanced crawlers: Knight < Rogue < Mage.',
+    'Key hints on computers and an attack cooldown bar under your crawler.' ] },
+  { v: '1.0.0', type: 'launch', title: 'Launch', notes: [
+    '10 floors with a boss on each and twin bosses on Floor 10.',
+    'Knight, Rogue and Mage; 5 weapons; touch controls in portrait and landscape.' ] },
+];
+const VERSION = PATCH_NOTES[0].v;
+
 // ===================== Settings (saved on device) =====================
 const SETTINGS_KEY = 'dungeonCrawlers.settings.v1';
-const settings = { char: 'knight', color: COLORS[0], lefty: false, best: 0, unlocked: {} };
+const settings = { char: 'knight', color: COLORS[0], lefty: false, best: 0, unlocked: {}, seenVersion: '' };
 try {
   const saved = JSON.parse(localStorage.getItem(SETTINGS_KEY) || 'null');
   if (saved && typeof saved === 'object') Object.assign(settings, saved);
@@ -1637,7 +1687,7 @@ function banner(t, s) {
 function hideBanner() { clearTimeout(bannerTimer); bannerEl.classList.remove('show'); }
 
 // ===================== Screens =====================
-const screens = ['menu', 'customize', 'pause', 'clear', 'perks', 'over', 'win'];
+const screens = ['menu', 'customize', 'notes', 'pause', 'clear', 'perks', 'over', 'win'];
 function setState(s) {
   state = s;
   for (const id of screens) $('#' + id).classList.toggle('show', id === s || (s === 'paused' && id === 'pause'));
@@ -1976,6 +2026,8 @@ document.addEventListener('dblclick', (e) => e.preventDefault());
 
 // Buttons
 $('#playBtn').addEventListener('click', newRun);
+$('#notesBtn').addEventListener('click', showNotes);
+$('#notesBack').addEventListener('click', () => setState('menu'));
 $('#customizeBtn').addEventListener('click', () => { viewKey = settings.char; buildCustomize(); setState('customize'); });
 $('#customizeDone').addEventListener('click', () => setState('menu'));
 $('#leftyBtn').addEventListener('click', toggleLefty);
@@ -2002,6 +2054,26 @@ function frame(ts) {
   updateHud();
   requestAnimationFrame(frame);
 }
+function updateVersionUI() {
+  $('#versionLabel').textContent = `Version ${VERSION}`;
+  $('#notesBtn .nb-v').textContent = `v${VERSION}`;
+  // dot = there are notes this player hasn't opened yet
+  $('#notesBtn').classList.toggle('has-new', settings.seenVersion !== VERSION);
+}
+function showNotes() {
+  const esc = (t) => t.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const label = { big: 'Big update', small: 'Small update', launch: 'Launch' };
+  $('#notesList').innerHTML = PATCH_NOTES.map((n, i) => `
+    <article class="note${i === 0 ? ' latest' : ''}">
+      <div class="note-head"><span class="note-v">v${n.v}</span><span class="tag ${n.type}">${label[n.type]}</span>${i === 0 ? '<span class="tag now">Current</span>' : ''}</div>
+      <div class="note-title">${esc(n.title)}</div>
+      <ul>${n.notes.map((t) => `<li>${esc(t)}</li>`).join('')}</ul>
+    </article>`).join('');
+  settings.seenVersion = VERSION; saveSettings(); updateVersionUI();
+  setState('notes');
+  const p = document.querySelector('#notes .panel'); if (p) p.scrollTop = 0;
+}
+
 function updateMenuBest() {
   const el = $('#bestFloor');
   if (el) el.textContent = settings.best > 0 ? `Best: Floor ${settings.best} of ${MAX_FLOOR}` : '';
@@ -2012,6 +2084,7 @@ document.body.classList.toggle('kbd', !!finePointer);
 window.addEventListener('keydown', () => document.body.classList.add('kbd'));
 updateLeftyButtons();
 updateMenuBest();
+updateVersionUI();
 setState('menu');
 requestAnimationFrame(frame);
 

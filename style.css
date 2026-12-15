@@ -478,3 +478,46 @@ body.ranged .atk .ico-sword { display: none; }
   .pause span { width: 6px; height: 19px; }
   #bossBars { right: calc(64px + var(--sar)); }
 }
+
+/* ---------- Version label & patch notes ---------- */
+.version { margin: 6px 0 0; font-size: 15px; color: #7f8691; }
+.notes-btn {
+  position: absolute; z-index: 5;
+  top: calc(10px + var(--sat)); right: calc(12px + var(--sar));
+  display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 6px 12px;
+  border-radius: 12px; background: rgba(20,22,27,0.82); color: var(--text);
+  border: 2px solid rgba(255,255,255,0.3); box-shadow: 0 3px 8px rgba(0,0,0,0.35);
+}
+.notes-btn:active { transform: scale(0.96); }
+.notes-btn .nb-v { font-size: 13px; font-weight: 800; color: #d9c08a; }
+.notes-btn .nb-t { font-size: 15px; font-weight: 800; }
+.notes-btn .nb-dot { display: none; width: 9px; height: 9px; border-radius: 50%; background: #e0716a; box-shadow: 0 0 0 2px rgba(20,22,27,0.9); }
+.notes-btn.has-new .nb-dot { display: block; }
+/* leave room above the menu card for the corner button on short screens */
+#menu { padding-top: calc(62px + var(--sat)); }
+@media (orientation: landscape) and (max-height: 500px) {
+  /* sideways phones: keep the menu card clear of the corner button */
+  #menu { padding-top: calc(12px + var(--sat)); padding-right: calc(188px + var(--sar)); }
+  .notes-btn { top: calc(6px + var(--sat)); right: calc(4px + var(--sar)); min-height: 40px; padding: 4px 10px; }
+}
+
+.notes-panel { text-align: left; }
+.notes-panel h2 { text-align: center; }
+.notes-key { text-align: center; font-size: 15px; color: var(--muted); }
+.tag { display: inline-block; font-size: 13px; font-weight: 900; padding: 2px 9px; border-radius: 999px; letter-spacing: 0.3px; white-space: nowrap; }
+.tag.big { background: #6b5634; color: #fbf4e4; }
+.tag.small { background: #3f4652; color: #dfe5ec; }
+.tag.launch { background: #3f5a44; color: #e2f2e4; }
+.tag.now { background: #e2c27e; color: #1d1f24; }
+.note { padding: 12px 0; border-top: 1px solid #3d424b; }
+.note:first-child { border-top: 0; }
+.note-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.note-v { font-size: 20px; font-weight: 900; }
+.note-title { font-size: 17px; font-weight: 800; color: #e6cf9d; margin-top: 4px; }
+.note ul { margin: 6px 0 0; padding-left: 20px; }
+.note li { font-size: 16px; line-height: 1.4; margin: 3px 0; }
+#notes .sticky-actions { text-align: center; }
+@media (orientation: landscape) and (max-height: 500px) {
+  #notes .sticky-actions { display: block; }
+  #notes .sticky-actions .btn { max-width: 320px; margin: 0 auto; }
+}

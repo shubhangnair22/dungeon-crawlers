@@ -36,6 +36,11 @@ On a computer, key hints appear next to the buttons.
 ## Crawlers
 Knight (free), Archer (reach Floor 2), Rogue (reach Floor 3), Mage (reach Floor 5), Storm (reach Floor 7). Unlocks are saved in the browser.
 
+## Versions
+The current version shows on the main menu, with a **Patch notes** button in the top-right corner.
+Big updates bump the middle number (1.5.0 → 1.6.0); small updates bump the last number (1.5.4 → 1.5.5).
+To add a release, put a new entry at the top of `PATCH_NOTES` in `game.js`.
+
 ## Tuning
 All numbers live near the top of `game.js`:
 - `CHARACTERS` — crawlers (speed, damage, abilities, unlock floor)
