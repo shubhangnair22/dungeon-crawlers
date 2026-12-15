@@ -575,3 +575,18 @@ body.trident .atk .ico-sword, body.trident .atk .ico-bow { display: none; }
   font-size: 16px; font-weight: 900;
 }
 .ci-select:active { transform: scale(0.96); filter: brightness(1.15); }
+
+/* ---------- Creature Index ---------- */
+.index-panel h3 { text-align: left; margin: 14px 0 8px; }
+.ix-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 8px; }
+.ix-card {
+  display: flex; flex-direction: column; align-items: center; gap: 3px;
+  padding: 8px 4px 7px; border-radius: 12px; background: #2b2f37; border: 2px solid #4f555f; text-align: center;
+}
+.ix-card canvas { width: 72px; height: 72px; border-radius: 10px; background: radial-gradient(circle at 50% 45%, #5b616b, #3a3f47); }
+.ix-card.boss { border-color: #6b5634; }
+.ix-card.unknown canvas { background: radial-gradient(circle at 50% 45%, #4a4f58, #2c3037); }
+.ix-name { font-size: 15px; font-weight: 800; line-height: 1.15; }
+.ix-card.unknown .ix-name { color: #7f8691; letter-spacing: 2px; }
+.ix-count { font-size: 13px; color: var(--muted); }
+.ix-card.found .ix-count { color: #8fd49a; }
