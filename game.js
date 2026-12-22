@@ -208,6 +208,11 @@ const TWINS = [
 // One push to GitHub = one update = one new entry here (everything changed since the last push).
 // Add new entries at the TOP; the game shows the first entry's version.
 const PATCH_NOTES = [
+  { v: '2.2.0', type: 'big', title: 'Save & Continue', notes: [
+    'Your run now saves automatically at the start of every floor and between floors.',
+    'Close the game anytime: the main menu shows Continue to pick up where you left off, with your health, weapon, weapon levels and power-ups.',
+    'If you leave in the middle of a floor, that floor starts over when you continue.',
+    'Starting a New Run while you have a saved run asks you first. The pause menu now says Save & Quit.' ] },
   { v: '2.1.0', type: 'big', title: 'Squids, Index & the Leviathan', notes: [
     'New Tower 2 creature: the Squid. It shoots ink splats that hurt and smear your view, and squirts ink clouds that darken the screen around you.',
     'New Creature Index on the main menu: every creature and boss you have defeated, with kill counts. Ones you have not defeated yet are blacked out.',
@@ -924,15 +929,78 @@ function makePlayer() {
   };
 }
 
-function newRun() {
-  G = {
+function freshRunState() {
+  return {
     floor: 1, p: makePlayer(), enemies: [], projs: [], tele: [], spawns: [], fx: [], texts: [],
     waves: 0, wave: 0, phase: 'intro', phaseT: 0, time: 0, kills: 0, regenT: 0,
     cam: { x: ROOM.w / 2, y: ROOM.h * 0.62 }, shake: 0, bosses: [], bossPending: 0,
-    dead: false, deadT: 0, drop: null,
+    dead: false, deadT: 0, drop: null, hazards: [], tsunamis: [], ink: 0,
   };
+}
+function newRun() {
+  clearRun();
+  G = freshRunState();
   startFloor(1);
   setState('playing');
+}
+
+// ===================== Save & continue =====================
+// The run is saved automatically at checkpoints: the start of each floor, after a floor is cleared,
+// after the weapon choice, and at the Tower 2 screen. Progress inside a floor is not saved.
+// Dying or winning deletes the save. Stored in this browser only (no login).
+const RUN_KEY = 'dungeonCrawlers.run.v1';
+function saveRun(stage) {
+  if (!G || G.dead) return;
+  const p = G.p;
+  const data = {
+    v: 1, stage, floor: G.floor, kills: G.kills, time: Math.round(G.time), savedAt: Date.now(),
+    p: { char: p.char, color: p.color, hp: Math.max(1, Math.ceil(p.hp)), maxHp: p.maxHp, weapon: p.weapon,
+      wlvl: p.wlvl, perks: p.perks, stealCount: p.stealCount || 0, seenTrident: !!p.seenTrident },
+  };
+  try { localStorage.setItem(RUN_KEY, JSON.stringify(data)); } catch (e) { /* storage full or blocked: play on without saving */ }
+}
+function loadRun() {
+  try {
+    const d = JSON.parse(localStorage.getItem(RUN_KEY) || 'null');
+    if (d && d.v === 1 && d.floor >= 1 && d.floor <= MAX_FLOOR && d.p && CHARACTERS[d.p.char] && WEAPONS[d.p.weapon]
+      && ['floor', 'cleared', 'perks', 'tower'].includes(d.stage)) return d;
+  } catch (e) { /* unreadable save: ignore it */ }
+  return null;
+}
+function clearRun() { try { localStorage.removeItem(RUN_KEY); } catch (e) { /* ignore */ } }
+function runLabel(d) {
+  const where = d.stage === 'tower' ? 'Tower 2 entrance' : floorLabel(d.floor) + (d.stage === 'floor' ? '' : ' (cleared)');
+  return `${where} · ${CHARACTERS[d.p.char].name.replace('\u00AD', '')}`;
+}
+function continueRun() {
+  const d = loadRun();
+  if (!d) { newRun(); return; }
+  G = freshRunState();
+  const p = G.p;
+  Object.assign(p, {
+    char: d.p.char, color: d.p.color, speed: CHARACTERS[d.p.char].speed, weapon: d.p.weapon,
+    wlvl: d.p.wlvl || {}, perks: d.p.perks || {}, stealCount: d.p.stealCount || 0, seenTrident: !!d.p.seenTrident,
+  });
+  p.maxHp = Math.max(1, d.p.maxHp || 100); p.hp = clamp(d.p.hp || p.maxHp, 1, p.maxHp);
+  G.kills = d.kills || 0; G.time = d.time || 0;
+  if (d.stage === 'floor') {
+    startFloor(d.floor);
+    setState('playing');
+    setTimeout(() => { if (G && state === 'playing' && G.phase === 'intro') banner('Run continued', floorLabel(d.floor)); }, 1700);
+    return;
+  }
+  // between floors: rebuild the room behind the screen, then reopen the same step
+  G.floor = d.floor; G.phase = 'done'; buildFloor(d.floor); rebuildBossBars();
+  if (d.stage === 'cleared') showClear();
+  else if (d.stage === 'perks') showPerks();
+  else setState('tower');
+}
+function updateContinueUI() {
+  const d = loadRun(), btn = $('#continueBtn'), play = $('#playBtn');
+  btn.classList.toggle('hidden', !d);
+  if (d) $('#continueSub').textContent = runLabel(d);
+  play.textContent = d ? 'New Run' : 'Play';
+  play.classList.toggle('primary', !d);
 }
 
 function startFloor(n) {
@@ -964,6 +1032,7 @@ function startFloor(n) {
     banner(floorLabel(n), sub);
   }
   rebuildBossBars();
+  saveRun('floor');
 }
 
 // ===================== Spawning =====================
@@ -1151,6 +1220,7 @@ function floorCleared() {
   bossBarsEl.innerHTML = '';
   G.hazards = []; G.ink = 0; G.p.poison = 0;
   banner(G.floor === MAX_FLOOR ? 'Victory!' : `${floorLabel(G.floor)} cleared`, `+${ch} health`);
+  if (G.floor === MAX_FLOOR) clearRun(); else saveRun('cleared');
 }
 
 // ===================== Combat helpers =====================
@@ -1935,6 +2005,7 @@ function update(dt) {
   if (G.dead) {
     G.deadT -= dt;
     updateFx(dt);
+    if (!G.runCleared) { G.runCleared = true; clearRun(); }
     if (G.deadT <= 0) showOver();
     return;
   }
@@ -2637,7 +2708,7 @@ function banner(t, s) {
 function hideBanner() { clearTimeout(bannerTimer); bannerEl.classList.remove('show'); }
 
 // ===================== Screens =====================
-const screens = ['menu', 'customize', 'notes', 'index', 'pause', 'clear', 'perks', 'tower', 'over', 'win'];
+const screens = ['menu', 'confirmNew', 'customize', 'notes', 'index', 'pause', 'clear', 'perks', 'tower', 'over', 'win'];
 function setState(s) {
   state = s;
   for (const id of screens) $('#' + id).classList.toggle('show', id === s || (s === 'paused' && id === 'pause'));
@@ -2651,18 +2722,20 @@ function setState(s) {
 }
 
 function goMenu() {
-  G = null; buildFloor(1); rebuildBossBars(); updateMenuBest();
+  G = null; buildFloor(1); rebuildBossBars(); updateMenuBest(); updateContinueUI();
   setState('menu');
 }
 
 function fmtTime(t) { const m = Math.floor(t / 60), s = Math.floor(t % 60); return `${m}:${String(s).padStart(2, '0')}`; }
 
 function showOver() {
+  clearRun();
   $('#overSub').textContent = `You fell on ${floorLabelLong(G.floor)}.`;
   $('#overStats').textContent = `Enemies defeated: ${G.kills} · Time: ${fmtTime(G.time)}`;
   setState('over');
 }
 function showWin() {
+  clearRun();
   $('#winSub').textContent = `You defeated the ${BOSSES2[TOWER_FLOORS].name} on Tower 2, Floor 10.`;
   $('#winStats').textContent = `Enemies defeated: ${G.kills} · Time: ${fmtTime(G.time)} · Health left: ${Math.ceil(G.p.hp)}`;
   setState('win');
@@ -2711,6 +2784,7 @@ function nextFloor(take) {
     G.p.cd2 = Math.min(G.p.cd2, WEAPONS[G.drop].special.cd);
   }
   G.drop = null;
+  saveRun('perks');
   showPerks();
 }
 
@@ -2794,7 +2868,7 @@ function choosePerk(id) {
   }
   if (id === 'health') { p.maxHp += 10 * gain; p.hp = Math.min(p.maxHp, p.hp + 10 * gain); }
   G.perkChoices = null; G.perkDouble = null;
-  if (G.floor === TOWER_FLOORS) { setState('tower'); return; }
+  if (G.floor === TOWER_FLOORS) { saveRun('tower'); setState('tower'); return; }
   startFloor(G.floor + 1);
   setState('playing');
 }
@@ -2978,7 +3052,16 @@ document.addEventListener('gesturestart', (e) => e.preventDefault());
 document.addEventListener('dblclick', (e) => e.preventDefault());
 
 // Buttons
-$('#playBtn').addEventListener('click', newRun);
+// New Run while a save exists asks first, so a saved run is never wiped by accident
+$('#playBtn').addEventListener('click', () => {
+  const d = loadRun();
+  if (!d) { newRun(); return; }
+  $('#confirmSub').textContent = `Your saved run (${runLabel(d)}) will be lost.`;
+  setState('confirmNew');
+});
+$('#continueBtn').addEventListener('click', continueRun);
+$('#confirmYes').addEventListener('click', newRun);
+$('#confirmNo').addEventListener('click', () => setState('menu'));
 $('#notesBtn').addEventListener('click', showNotes);
 $('#indexBtn').addEventListener('click', showIndex);
 $('#indexBack').addEventListener('click', () => setState('menu'));
@@ -3101,6 +3184,7 @@ window.addEventListener('keydown', () => document.body.classList.add('kbd'));
 updateLeftyButtons();
 updateMenuBest();
 updateVersionUI();
+updateContinueUI();
 setState('menu');
 requestAnimationFrame(frame);
 

@@ -590,3 +590,22 @@ body.trident .atk .ico-sword, body.trident .atk .ico-bow { display: none; }
 .ix-card.unknown .ix-name { color: #7f8691; letter-spacing: 2px; }
 .ix-count { font-size: 13px; color: var(--muted); }
 .ix-card.found .ix-count { color: #8fd49a; }
+
+/* ---------- Save & continue ---------- */
+.btn.continue { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; line-height: 1.1; }
+.btn.continue.hidden { display: none !important; }
+.cont-sub { font-size: 15px; font-weight: 700; color: #f1e2bf; opacity: 0.9; }
+.btn.danger { background: #6a2f2b; border-color: #c75a55; color: #fbe9e7; }
+.save-note { margin-top: 8px; }
+
+/* Short portrait phones (iPhone SE size): compact main menu */
+@media (orientation: portrait) and (max-height: 640px) {
+  #menu { padding-top: calc(58px + var(--sat)); }
+  #menu .panel { padding: 14px 18px 12px; }
+  #menu .title { font-size: 34px; margin-bottom: 2px; }
+  #menu .tagline { margin: 4px 0 8px; font-size: 16px; }
+  #menu .best { margin: -4px 0 8px; font-size: 16px; }
+  #menu .btn { min-height: 52px; margin-top: 8px; font-size: 20px; }
+  #menu .cont-sub { font-size: 14px; }
+  #menu .fine { margin-top: 8px; font-size: 14px; }
+}

@@ -54,6 +54,7 @@
     <h1 class="title">DUNGEON<br>CRAWLERS</h1>
     <p class="tagline">Climb 2 towers. 20 floors. Beat every boss.</p>
     <p id="bestFloor" class="best"></p>
+    <button id="continueBtn" class="btn primary continue hidden">Continue<span id="continueSub" class="cont-sub"></span></button>
     <button id="playBtn" class="btn primary">Play</button>
     <button id="customizeBtn" class="btn">Customize Crawler</button>
     <button id="indexBtn" class="btn">Creature Index</button>
@@ -83,6 +84,16 @@
   </div>
 </section>
 
+<!-- Confirm: new run while a save exists -->
+<section id="confirmNew" class="screen">
+  <div class="panel">
+    <h2>Start a new run?</h2>
+    <p id="confirmSub" class="sub"></p>
+    <button id="confirmYes" class="btn danger">Start New Run</button>
+    <button id="confirmNo" class="btn primary">Keep My Saved Run</button>
+  </div>
+</section>
+
 <!-- Customize -->
 <section id="customize" class="screen">
   <div class="panel wide cust scrollable">
@@ -109,7 +120,8 @@
     <p id="perkList" class="stats"></p>
     <button id="resumeBtn" class="btn primary">Resume</button>
     <button id="pauseLeftyBtn" class="btn small"></button>
-    <button id="pauseMenuBtn" class="btn">Main Menu</button>
+    <button id="pauseMenuBtn" class="btn">Save &amp; Quit</button>
+    <p class="fine save-note">You'll continue from the start of this floor.</p>
   </div>
 </section>
 
