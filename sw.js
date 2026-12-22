@@ -3,7 +3,7 @@
  * IMPORTANT: change CACHE_VERSION with every release (match the game's version),
  * or players' phones will keep the old copy.
  */
-const CACHE_VERSION = 'dc-2.3.0';
+const CACHE_VERSION = 'dc-2.4.0';
 const FILES = [
   './',
   './index.html',

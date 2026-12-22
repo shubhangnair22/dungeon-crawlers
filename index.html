@@ -27,6 +27,13 @@
     </div>
     <div class="regen" aria-hidden="true"><div id="regenFill"></div></div>
     <div class="floorinfo" id="floorInfo">Floor 1 / 10</div>
+    <div id="hudChips" class="chips"></div>
+  </div>
+  <div id="shopPanel" class="shop-panel hidden" aria-live="polite">
+    <div class="sp-name"></div>
+    <div class="sp-desc"></div>
+    <button id="shopBuy" class="btn small primary"></button>
+    <span class="key kb" aria-hidden="true">B</span>
   </div>
   <div id="bossBars"></div>
   <button id="pauseBtn" class="pause" aria-label="Pause"><span></span><span></span></button>
@@ -45,6 +52,10 @@
     <span class="key k1" aria-hidden="true">Q</span>
     <span class="key k2" aria-hidden="true">E</span>
     <span class="key ka" aria-hidden="true">Space</span>
+    <button id="btnItem" class="ibtn" aria-label="Use item"><canvas></canvas><span class="cnt"></span></button>
+    <button id="btnItemNext" class="inext" aria-label="Switch item">›</button>
+    <span class="key kf" aria-hidden="true">F</span>
+    <span class="key kr" aria-hidden="true">R</span>
     <button id="btnAttack" class="atk" aria-label="Attack">
       <svg class="ico-bow" viewBox="0 0 48 48" aria-hidden="true"><path d="M14 6 Q40 24 14 42" fill="none" stroke="#c9a86a" stroke-width="4" stroke-linecap="round"/><path d="M14 6 L14 42" stroke="#e8eaed" stroke-width="1.5"/><path d="M8 24 L40 24" stroke="#e8eaed" stroke-width="3" stroke-linecap="round"/><path d="M42 24 L35 20 L35 28 Z" fill="#e8eaed"/></svg>
       <svg class="ico-trident" viewBox="0 0 48 48" aria-hidden="true"><path d="M10 38 L32 16" stroke="#d9b45a" stroke-width="4" stroke-linecap="round"/><path d="M28 12 L36 20 M30 8 L40 18 M26 16 L32 22" stroke="#bfe8f0" stroke-width="3" stroke-linecap="round"/><path d="M33 7 L41 5 L39 13 Z M24 12 L28 10 L27 15 Z M36 24 L38 20 L33 21 Z" fill="#e8fbff"/></svg>

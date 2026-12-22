@@ -41,7 +41,17 @@ On a computer, key hints appear next to the buttons.
 | Crawler ability | Q (or K) |
 | Weapon ability | E (or L) |
 | Pick a power-up card | 1, 2, 3 |
+| Use item | F |
+| Switch item | R |
+| Buy / leave (in the Shop) | B or Enter |
 | Pause / resume | Esc (or P) |
+
+## Coins, chests & the Shop
+- Enemies drop coins on the ground. Walk over them to collect. After the last enemy on a floor dies you get 4 seconds to grab the rest.
+- Some floors have a chest (heal, Rage, Swiftness or coins) and spike traps that hurt enemies too.
+- Mini-bosses appear on Tower 1 floors 4 and 7 and Tower 2 floors 3 and 6. Each leaves a chest.
+- After Tower 1 you walk through the Shop. Prices and drops are at the top of the "Coins, chests…" section in `game.js`.
+- Items are all in one list (`ITEMS` in `game.js`): `instant` items are used when bought, `bag` items go in the 3-slot bag and are used with the Item button, `passive` items are always on. Set `forSale: false` to keep an item out of the Shop.
 
 ## Crawlers
 Knight (free), Archer (reach Floor 2), Rogue (reach Floor 3), Mage (reach Floor 5), Storm (reach Floor 7). Unlocks are saved in the browser.
