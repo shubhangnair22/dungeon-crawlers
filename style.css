@@ -609,3 +609,9 @@ body.trident .atk .ico-sword, body.trident .atk .ico-bow { display: none; }
   #menu .cont-sub { font-size: 14px; }
   #menu .fine { margin-top: 8px; font-size: 14px; }
 }
+
+/* ---------- Install / offline ---------- */
+.btn.install.hidden, .ios-tip.hidden { display: none !important; }
+.btn.install { background: #2f4a3f; border-color: #6fb38c; color: #e6f6ec; }
+.ios-tip { color: #b9c9bf; }
+.ios-tip b { color: #e6f6ec; }

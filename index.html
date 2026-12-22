@@ -8,6 +8,11 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="description" content="Dungeon Crawlers: a quick top-down tower climber for your phone. No ads, no login.">
 <title>Dungeon Crawlers</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-title" content="Crawlers">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -58,6 +63,8 @@
     <button id="playBtn" class="btn primary">Play</button>
     <button id="customizeBtn" class="btn">Customize Crawler</button>
     <button id="indexBtn" class="btn">Creature Index</button>
+    <button id="installBtn" class="btn small install hidden">Install app · plays offline</button>
+    <p id="iosTip" class="fine ios-tip hidden">To play offline: tap Share, then <b>Add to Home Screen</b>.</p>
     <p class="fine">No ads · No login · Works in any orientation</p>
     <p id="versionLabel" class="version"></p>
   </div>

@@ -206,8 +206,14 @@ const TWINS = [
 // Numbering: big update -> bump the middle number (2.0.0 -> 2.1.0);
 // small update -> bump the last number (2.0.0 -> 2.0.1). The first number only changes when the owner says so.
 // One push to GitHub = one update = one new entry here (everything changed since the last push).
+// Also change CACHE_VERSION in sw.js to match, so installed copies pick up the new version.
 // Add new entries at the TOP; the game shows the first entry's version.
 const PATCH_NOTES = [
+  { v: '2.3.0', type: 'big', title: 'Play offline', notes: [
+    'The game now saves a copy on your device after the first visit, so it opens even with no signal.',
+    'Install it like an app: on Android and computers, tap Install app on the main menu. On iPhone, tap Share, then Add to Home Screen.',
+    'It opens full screen from your home screen, with its own icon.',
+    'New versions download in the background and switch over when you are on the main menu, never in the middle of a fight.' ] },
   { v: '2.2.0', type: 'big', title: 'Save & Continue', notes: [
     'Your run now saves automatically at the start of every floor and between floors.',
     'Close the game anytime: the main menu shows Continue to pick up where you left off, with your health, weapon, weapon levels and power-ups.',
@@ -2724,6 +2730,7 @@ function setState(s) {
 function goMenu() {
   G = null; buildFloor(1); rebuildBossBars(); updateMenuBest(); updateContinueUI();
   setState('menu');
+  applyUpdateIfSafe();
 }
 
 function fmtTime(t) { const m = Math.floor(t / 60), s = Math.floor(t % 60); return `${m}:${String(s).padStart(2, '0')}`; }
@@ -3153,6 +3160,48 @@ function showIndex() {
   const p = document.querySelector('#index .panel'); if (p) p.scrollTop = 0;
 }
 
+// ===================== Offline & install =====================
+// sw.js keeps a copy of the game on the device so it opens with no signal.
+// New versions download in the background; the page only reloads into them on the main menu,
+// never in the middle of a fight (a run in progress is safe anyway thanks to Save & Continue).
+let updateWaiting = false, installPrompt = null;
+function isStandalone() {
+  return (window.matchMedia && window.matchMedia('(display-mode: standalone), (display-mode: fullscreen)').matches) || navigator.standalone === true;
+}
+function applyUpdateIfSafe() {
+  if (updateWaiting && (state === 'menu' || state === 'customize' || state === 'notes' || state === 'index')) {
+    updateWaiting = false;
+    location.reload();
+  }
+}
+function setupOffline() {
+  try {
+    if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
+      const hadController = !!navigator.serviceWorker.controller;
+      navigator.serviceWorker.register('sw.js').catch(() => { /* not allowed here (e.g. inside a preview frame): the game still works online */ });
+      navigator.serviceWorker.addEventListener('controllerchange', () => {
+        if (!hadController) return; // first install: nothing to refresh
+        updateWaiting = true; applyUpdateIfSafe();
+      });
+    }
+  } catch (e) { /* some embedded viewers block offline support entirely; the game still works */ }
+  // Android / desktop Chrome: offer a real Install button
+  window.addEventListener('beforeinstallprompt', (e) => {
+    e.preventDefault(); installPrompt = e;
+    if (!isStandalone()) $('#installBtn').classList.remove('hidden');
+  });
+  window.addEventListener('appinstalled', () => { installPrompt = null; $('#installBtn').classList.add('hidden'); });
+  $('#installBtn').addEventListener('click', async () => {
+    if (!installPrompt) return;
+    installPrompt.prompt();
+    try { await installPrompt.userChoice; } catch (e) { /* ignore */ }
+    installPrompt = null; $('#installBtn').classList.add('hidden');
+  });
+  // iPhone / iPad Safari has no install button: show a one-line tip instead
+  const ios = /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  if (ios && !isStandalone()) $('#iosTip').classList.remove('hidden');
+}
+
 function updateVersionUI() {
   $('#versionLabel').textContent = `Version ${VERSION}`;
   $('#notesBtn .nb-v').textContent = `v${VERSION}`;
@@ -3186,6 +3235,7 @@ updateMenuBest();
 updateVersionUI();
 updateContinueUI();
 setState('menu');
+setupOffline();
 requestAnimationFrame(frame);
 
 // Small debug/test hook (harmless in production)

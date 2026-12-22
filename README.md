@@ -15,6 +15,13 @@ Open `index.html` in any browser.
 3. Go to **Settings → Pages**, set **Source** to "Deploy from a branch", branch `main`, folder `/ (root)`, and save.
 4. After a minute your game is live at `https://<your-username>.github.io/dungeon-crawlers/`.
 
+## Install & offline
+After the first visit the game keeps a copy on the device (`sw.js`), so it opens with no signal.
+- **Android / computer (Chrome, Edge):** tap **Install app** on the main menu.
+- **iPhone / iPad (Safari):** tap Share → **Add to Home Screen**.
+
+When releasing a new version, change `CACHE_VERSION` in `sw.js` (e.g. `dc-2.3.1`) so installed copies update.
+
 ## Controls
 
 ### Phone
