@@ -39,6 +39,7 @@
   <button id="pauseBtn" class="pause" aria-label="Pause"><span></span><span></span></button>
 </div>
 
+<div id="toast" class="toast hidden" aria-live="polite"><div class="t-title"></div><div class="t-sub"></div></div>
 <div id="banner" aria-live="polite"><div id="bannerTitle"></div><div id="bannerSub"></div></div>
 
 <!-- Touch controls -->
@@ -100,6 +101,16 @@
     <p id="indexProgress" class="sub"></p>
     <div id="indexList"></div>
     <div class="sticky-actions"><button id="indexBack" class="btn primary">Back</button></div>
+  </div>
+  <div id="ixDetail" class="ix-detail hidden">
+    <div class="ixd-box" role="dialog" aria-label="Creature details">
+      <canvas></canvas>
+      <div class="ixd-name"></div>
+      <div class="ixd-kills"></div>
+      <div class="ixd-tiers"></div>
+      <div class="ixd-next"></div>
+      <button id="ixClose" class="btn small primary">Close</button>
+    </div>
   </div>
 </section>
 

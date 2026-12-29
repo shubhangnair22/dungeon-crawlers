@@ -219,6 +219,12 @@ const TWINS = [
 // Also change CACHE_VERSION in sw.js to match, so installed copies pick up the new version.
 // Add new entries at the TOP; the game shows the first entry's version.
 const PATCH_NOTES = [
+  { v: '2.6.0', type: 'big', title: 'Creature mastery', notes: [
+    'Every creature in the Creature Index now has 3 mastery tiers: Bronze, Silver and Gold. Defeat it enough times to earn them.',
+    'Bronze: +5% damage to that creature. Silver: +10%. Gold: +15%, and it hits you 10% softer.',
+    'Kills from before this update count, so you might already have some tiers!',
+    'Tap any creature in the Index to see its tiers and how many kills you need.',
+    'A message pops up during a run when you reach a new tier.' ] },
   { v: '2.5.1', type: 'small', title: 'Shop fixes', notes: [
     'The Health Potion now goes in your bag. Drink it with the Item button whenever you need it, and it heals 60.',
     'Full Heal is gone from the Shop, because the Pool of Life heals you right after it anyway.',
@@ -1337,7 +1343,7 @@ function puff(x, y, color, n = 8) {
   }
 }
 
-function hurtPlayer(amt) {
+function hurtPlayer(amt, src) {
   const p = G.p;
   if (p.invuln > 0 || G.dead || G.phase === 'cleared' || G.phase === 'done' || G.phase === 'pool' || G.phase === 'shop') return false;
   if (p.charm > 0) { // Shield Charm: block the hit completely
@@ -1346,6 +1352,7 @@ function hurtPlayer(amt) {
     addRing(p.x, p.y, p.r, p.r + 22, 0.3, 'rgba(150,200,255,0.9)', 4);
     return false;
   }
+  if (src && masteryTier(src) >= 3) amt *= 1 - MASTERY_GUARD;
   amt = Math.max(1, Math.round(amt));
   p.hp -= amt; p.invuln = 0.45; p.hurtFlash = 0.35;
   if (!reduceMotion) G.shake = Math.min(G.shake + 6, 12);
@@ -1387,7 +1394,7 @@ function updatePlayerStatus(dt) {
       const pull = 150 * (1 - d / (hz.r + p.r));
       p.x += (dx / d) * pull * dt; p.y += (dy / d) * pull * dt;
       hz.tick -= dt;
-      if (d < hz.r * 0.55 && hz.tick <= 0) { hz.tick = 0.5; hurtPlayer(hz.dmg); }
+      if (d < hz.r * 0.55 && hz.tick <= 0) { hz.tick = 0.5; hurtPlayer(hz.dmg, hz.src); }
     }
   }
   G.hazards = G.hazards.filter((hz) => hz.t < hz.life);
@@ -1404,6 +1411,7 @@ function healPlayer(amt) {
 function hitEnemy(e, amt, fromX, fromY, kb = 0, proc = true) {
   if (e.dead) return;
   if (e.mini) { amt = miniDamage(e, amt, fromX, fromY); if (amt <= 0) return; }
+  amt *= 1 + MASTERY_DMG[masteryTier(ixKeyOf(e))];
   if (e.armor) amt *= 1 - e.armor;
   amt = Math.max(1, Math.round(amt));
   e.hp -= amt; e.flash = 0.12;
@@ -1432,8 +1440,11 @@ function hitEnemy(e, amt, fromX, fromY, kb = 0, proc = true) {
     e.dead = true; G.kills++;
     dropCoins(e.x, e.y, enemyCoins(e));
     if (e.mini) { placeChest(e.x, e.y); banner(`${ENEMY[e.type].name} defeated`, 'It left a chest behind'); }
-    const ixKey = e.boss ? 'boss:' + e.name : e.type; // Creature Index: remember every kind you've defeated
+    const ixKey = ixKeyOf(e); // Creature Index: remember every kind you've defeated
+    const tierBefore = masteryTier(ixKey);
     settings.kills[ixKey] = (settings.kills[ixKey] || 0) + 1; saveSettings();
+    const tierNow = masteryTier(ixKey);
+    if (tierNow > tierBefore) toast(`${masteryName(ixKey)} mastery: ${MASTERY_TIERS[tierNow - 1]}!`, masteryReward(tierNow, ixKey));
     const ls = perk('lifesteal');
     if (ls) {
       const p = G.p;
@@ -1753,7 +1764,7 @@ function updateEnemy(e, dt) {
   }
   if (e.type === 'shark' && e.lunge > 0) { // mid-lunge: fast straight line
     e.lunge -= dt; e.x += e.ldx * 520 * dt; e.y += e.ldy * 520 * dt; clampToRoom(e);
-    if (d < e.r + p.r && e.hitCd <= 0) { hurtPlayer(e.dmg * 1.3); e.hitCd = 1.05; }
+    if (d < e.r + p.r && e.hitCd <= 0) { hurtPlayer(e.dmg * 1.3, e.type); e.hitCd = 1.05; }
     return;
   }
   if (e.type === 'shark' && e.aimT > 0) { e.aimT -= dt; if (e.aimT <= 0) { e.lunge = 0.45; } return; }
@@ -1775,7 +1786,7 @@ function updateEnemy(e, dt) {
   if (e.type === 'shark' || e.type === 'eel') e.face = Math.atan2(vy, vx);
 
   if (d < e.r + p.r && e.hitCd <= 0) {
-    const hit = hurtPlayer(e.dmg); e.hitCd = 1.05;
+    const hit = hurtPlayer(e.dmg, e.type); e.hitCd = 1.05;
     if (hit && e.type === 'puffer') poisonPlayer(e.poisonDps);
   }
 
@@ -1840,7 +1851,7 @@ function updateEnemy(e, dt) {
 function updateBoss(b, dt) {
   const p = G.p;
   const dx = p.x - b.x, dy = p.y - b.y, d = Math.hypot(dx, dy) || 1;
-  if (d < b.r + p.r && b.hitCd <= 0) { hurtPlayer(b.dmg); b.hitCd = 0.9; }
+  if (d < b.r + p.r && b.hitCd <= 0) { hurtPlayer(b.dmg, ixKeyOf(b)); b.hitCd = 0.9; }
 
   if (b.charging) {
     const step = 720 * dt * (b.slow > 0 ? 0.6 : 1);
@@ -2030,7 +2041,7 @@ function updateProjs(dt) {
     if (pr.hostile) {
       if (pr.kind === 'bubble') { pr.wob += dt * 4; pr.x += Math.cos(pr.wob) * 30 * dt; pr.y += Math.sin(pr.wob * 0.7) * 30 * dt; }
       if (Math.hypot(pr.x - p.x, pr.y - p.y) < pr.r + p.r - 2) {
-        const hit = hurtPlayer(pr.dmg); pr.life = 0;
+        const hit = hurtPlayer(pr.dmg, pr.src); pr.life = 0;
         if (hit && pr.effect === 'poison') poisonPlayer(Math.max(3, Math.round(pr.dmg * 0.3)));
         if (hit && pr.effect === 'slow') slowPlayer(1.2);
         if (pr.effect === 'ink') { // splat: a short smear of ink over your view
@@ -2077,7 +2088,7 @@ function updateTele(dt) {
     t.t += dt;
     if (t.t >= t.dur) {
       if (t.type === 'circle') {
-        if (Math.hypot(p.x - t.x, p.y - t.y) < t.r + p.r * 0.5 && t.dmg) { if (hurtPlayer(t.dmg) && t.onHit) t.onHit(); }
+        if (Math.hypot(p.x - t.x, p.y - t.y) < t.r + p.r * 0.5 && t.dmg) { if (hurtPlayer(t.dmg, t.src) && t.onHit) t.onHit(); }
         if (t.style === 'shock') {
           addRing(t.x, t.y, t.r * 0.3, t.r * 1.05, 0.3, 'rgba(220,190,255,0.95)', 4);
           for (let i = 0; i < 4; i++) G.fx.push({ kind: 'zap', x: t.x, y: t.y, x2: t.x + Math.cos(i * 1.6) * t.r, y2: t.y + Math.sin(i * 1.6) * t.r, t: 0, life: 0.2, seed: Math.random() });
@@ -2089,7 +2100,7 @@ function updateTele(dt) {
         }
       } else if (t.type === 'band') {
         const inside = t.vertical ? Math.abs(p.x - t.c) < t.half + p.r * 0.5 : Math.abs(p.y - t.c) < t.half + p.r * 0.5;
-        if (inside) hurtPlayer(t.dmg);
+        if (inside) hurtPlayer(t.dmg, t.src);
         G.fx.push({ kind: 'tide', c: t.c, half: t.half, vertical: t.vertical, t: 0, life: 0.6 });
         if (!reduceMotion) G.shake = Math.min(G.shake + 6, 12);
       }
@@ -2121,7 +2132,15 @@ function update(dt) {
   updatePlayer(dt);
   updatePhase(dt);
   updateSpawns(dt);
-  for (const e of G.enemies) if (!e.dead) updateEnemy(e, dt);
+  for (const e of G.enemies) {
+    if (e.dead) continue;
+    const np = G.projs.length, nt = G.tele.length, nh = G.hazards.length;
+    updateEnemy(e, dt);
+    const k = ixKeyOf(e);
+    for (let i = np; i < G.projs.length; i++) if (G.projs[i].hostile && !G.projs[i].src) G.projs[i].src = k;
+    for (let i = nt; i < G.tele.length; i++) if (!G.tele[i].src) G.tele[i].src = k;
+    for (let i = nh; i < G.hazards.length; i++) if (!G.hazards[i].src) G.hazards[i].src = k;
+  }
   separate();
   for (const e of G.enemies) if (!e.dead) clampToRoom(e);
   updateProjs(dt);
@@ -2840,6 +2859,7 @@ let gapReset = false; // set when play (re)starts, so time spent building a floo
 function setState(s) {
   state = s;
   if (s === 'playing') gapReset = true;
+  if (s !== 'playing' && s !== 'paused') { const t = document.getElementById('toast'); if (t) t.classList.remove('show'); }
   for (const id of screens) $('#' + id).classList.toggle('show', id === s || (s === 'paused' && id === 'pause'));
   if (s === 'paused') $('#perkList').textContent = perkSummary();
   const inGame = s === 'playing' || s === 'paused' || s === 'clear' || s === 'perks';
@@ -3230,7 +3250,9 @@ $('#confirmYes').addEventListener('click', newRun);
 $('#confirmNo').addEventListener('click', () => setState('menu'));
 $('#notesBtn').addEventListener('click', showNotes);
 $('#indexBtn').addEventListener('click', showIndex);
-$('#indexBack').addEventListener('click', () => setState('menu'));
+$('#indexBack').addEventListener('click', () => { if (!$('#ixDetail').classList.contains('hidden')) { $('#ixDetail').classList.add('hidden'); return; } setState('menu'); });
+$('#ixClose').addEventListener('click', () => $('#ixDetail').classList.add('hidden'));
+$('#ixDetail').addEventListener('click', (e) => { if (e.target.id === 'ixDetail') $('#ixDetail').classList.add('hidden'); });
 $('#towerGo').addEventListener('click', () => { if (!G) return; startFloor(TOWER2_FIRST); setState('playing'); });
 $('#notesBack').addEventListener('click', () => setState('menu'));
 $('#customizeBtn').addEventListener('click', () => { viewKey = settings.char; buildCustomize(); setState('customize'); });
@@ -3488,7 +3510,7 @@ function updateMini(e, dt, d) {
   const p = G.p;
   if (e.lunge > 0) {
     e.lunge -= dt; e.x += e.ldx * e.lungeSpd * dt; e.y += e.ldy * e.lungeSpd * dt; clampToRoom(e);
-    if (d < e.r + p.r && e.hitCd <= 0) { hurtPlayer(e.dmg * 1.3); e.hitCd = 0.8; }
+    if (d < e.r + p.r && e.hitCd <= 0) { hurtPlayer(e.dmg * 1.3, e.type); e.hitCd = 0.8; }
     if (e.lunge <= 0 && e.type === 'hammerhead' && !e.second) { e.second = true; lungeAt(e, 0.4, 0.32, 560, 260); }
     return true;
   }
@@ -3996,6 +4018,45 @@ function frame(ts) {
   requestAnimationFrame(frame);
 }
 // ===================== Creature Index =====================
+// ===================== Creature mastery =====================
+// Every creature in the Index has 3 tiers, earned by defeating it. Kills from before 2.6.0 count too.
+// The bonus only applies against that one creature.
+const MASTERY_GOALS = { t1: [15, 60, 150], t2: [10, 40, 100], mini: [1, 4, 10], boss: [1, 3, 6] };
+const MASTERY_TIERS = ['Bronze', 'Silver', 'Gold'];
+const MASTERY_DMG = [0, 0.05, 0.10, 0.15];   // extra damage you deal to it, by tier
+const MASTERY_GUARD = 0.10;                  // Gold: it hits you for 10% less
+let masteryKind = null;
+function masteryGoals(key) {
+  if (!masteryKind) {
+    masteryKind = {};
+    const kinds = ['t1', 'boss', 't2', 'boss', 'mini'];
+    INDEX_GROUPS.forEach((g, i) => { for (const it of g.items) masteryKind[it.key] = kinds[i]; });
+  }
+  return MASTERY_GOALS[masteryKind[key]] || null;
+}
+function masteryTier(key) {
+  const goals = masteryGoals(key), n = (settings.kills && settings.kills[key]) || 0;
+  if (!goals) return 0;
+  return goals.filter((g) => n >= g).length;
+}
+function ixKeyOf(e) { return e.boss ? 'boss:' + e.name : e.type; }
+function masteryName(key) { return key.startsWith('boss:') ? key.slice(5) : ENEMY[key] ? ENEMY[key].name : key; }
+function masteryPlural(key) { const n = masteryName(key); return key.startsWith('boss:') || /s$/.test(n) ? n : n + 's'; }
+// small message at the top of the screen when you reach a new tier
+let toastTimer = null;
+function toast(title, sub) {
+  const el = $('#toast');
+  el.querySelector('.t-title').textContent = title;
+  el.querySelector('.t-sub').textContent = sub;
+  el.classList.remove('hidden'); el.classList.remove('show'); void el.offsetWidth; el.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.remove('show'), 3200);
+}
+function masteryReward(tier, key) {
+  const who = masteryPlural(key);
+  return tier === 3 ? `+15% damage to ${who}, and they hit you 10% softer` : `+${Math.round(MASTERY_DMG[tier] * 100)}% damage to ${who}`;
+}
+
 const INDEX_GROUPS = [
   { title: 'Tower 1 creatures', items: ['slime', 'bat', 'skeleton', 'archer', 'healer', 'brute'].map((t) => ({ key: t, enemy: t })) },
   { title: 'Tower 1 bosses', items: [...BOSSES.slice(1), ...TWINS].map((b) => ({ key: 'boss:' + b.name, boss: b })) },
@@ -4031,10 +4092,31 @@ function drawPortrait(cv, item, found) {
     g.globalCompositeOperation = 'source-over';
   }
 }
+function showIxDetail(item) {
+  const n = settings.kills[item.key] || 0, goals = masteryGoals(item.key), tier = masteryTier(item.key);
+  const name = item.enemy ? ENEMY[item.enemy].name : item.boss.name;
+  const box = $('#ixDetail');
+  drawPortrait(box.querySelector('canvas'), item, n > 0);
+  box.querySelector('.ixd-name').textContent = n ? name : '???';
+  box.querySelector('.ixd-kills').textContent = n ? `Defeated ${n} time${n === 1 ? '' : 's'}` : 'Defeat one to learn what it is.';
+  const list = box.querySelector('.ixd-tiers'); list.innerHTML = '';
+  goals.forEach((g, i) => {
+    const row = document.createElement('div');
+    row.className = 'ixd-tier t' + (i + 1) + (i < tier ? ' done' : '');
+    const left = document.createElement('div'); left.className = 'ixd-tname';
+    left.textContent = `${MASTERY_TIERS[i]} · ${g} kill${g === 1 ? '' : 's'}`;
+    const right = document.createElement('div'); right.className = 'ixd-treward';
+    right.textContent = (i < tier ? '✓ ' : '') + masteryReward(i + 1, item.key).replace(masteryPlural(item.key), n ? masteryPlural(item.key) : 'it').replace('they hit', n ? 'they hit' : 'it hits');
+    row.appendChild(left); row.appendChild(right); list.appendChild(row);
+  });
+  const nextGoal = goals[tier];
+  box.querySelector('.ixd-next').textContent = tier >= 3 ? 'Fully mastered!' : `${nextGoal - n} more to reach ${MASTERY_TIERS[tier]}`;
+  box.classList.remove('hidden');
+}
 function showIndex() {
   const wrap = $('#indexList');
   wrap.innerHTML = '';
-  let total = 0, found = 0;
+  let total = 0, found = 0, tiersTotal = 0, tiersDone = 0;
   for (const grp of INDEX_GROUPS) {
     const h = document.createElement('h3'); h.textContent = grp.title; wrap.appendChild(h);
     const grid = document.createElement('div'); grid.className = 'ix-grid'; wrap.appendChild(grid);
@@ -4045,13 +4127,24 @@ function showIndex() {
       card.className = 'ix-card' + (n ? ' found' : ' unknown') + (item.boss ? ' boss' : '');
       const cv = document.createElement('canvas'); card.appendChild(cv);
       const nm = document.createElement('div'); nm.className = 'ix-name'; nm.textContent = n ? name : '???'; card.appendChild(nm);
-      const ct = document.createElement('div'); ct.className = 'ix-count'; ct.textContent = n ? `Defeated ${n}` : 'Not yet defeated'; card.appendChild(ct);
-      card.setAttribute('aria-label', n ? `${name}, defeated ${n} times` : 'Unknown creature, not yet defeated');
+      const goals = masteryGoals(item.key), tier = masteryTier(item.key);
+      tiersTotal += 3; tiersDone += tier;
+      if (tier) card.classList.add('tier' + tier);
+      const ct = document.createElement('div'); ct.className = 'ix-count';
+      ct.textContent = !n ? 'Not yet defeated' : tier >= 3 ? `Gold · ${n}` : `${n} / ${goals[tier]}`;
+      card.appendChild(ct);
+      const pips = document.createElement('div'); pips.className = 'ix-pips';
+      for (let i = 1; i <= 3; i++) { const sp = document.createElement('span'); if (i <= tier) sp.className = 'on t' + i; pips.appendChild(sp); }
+      card.appendChild(pips);
+      card.setAttribute('role', 'button'); card.tabIndex = 0;
+      card.setAttribute('aria-label', n ? `${name}, defeated ${n} times, ${tier ? MASTERY_TIERS[tier - 1] + ' mastery' : 'no mastery yet'}` : 'Unknown creature, not yet defeated');
+      card.addEventListener('click', () => showIxDetail(item));
       grid.appendChild(card);
       drawPortrait(cv, item, n > 0);
     }
   }
-  $('#indexProgress').textContent = `${found} of ${total} discovered`;
+  $('#indexProgress').textContent = `${found} of ${total} discovered · Mastery: ${tiersDone} of ${tiersTotal} tiers`;
+  $('#ixDetail').classList.add('hidden');
   setState('index');
   const p = document.querySelector('#index .panel'); if (p) p.scrollTop = 0;
 }
@@ -4136,5 +4229,5 @@ setupOffline();
 requestAnimationFrame(frame);
 
 // Small debug/test hook (harmless in production)
-window.__dc = { get G() { return G; }, get state() { return state; }, newRun, useAbility, playerAttack, setInput: (x, y, atk) => { input.jx = x; input.jy = y; input.attack = atk; }, step: (dt) => { if (state === 'playing' && G) update(dt); }, nextFloor, choosePerk, PERKS, hitEnemy, switchTower, draftRest, set forceRainbow(v) { forceRainbow = v; }, enterShop, leaveShop, buyStand, setState, useItem, nextItem, addToBag, dropCoins, placeChest, startFloor, spawnWave, ENEMY, ITEMS, makeEnemy };
+window.__dc = { get G() { return G; }, get state() { return state; }, newRun, useAbility, playerAttack, setInput: (x, y, atk) => { input.jx = x; input.jy = y; input.attack = atk; }, step: (dt) => { if (state === 'playing' && G) update(dt); }, nextFloor, choosePerk, PERKS, hitEnemy, masteryTier, showIndex, switchTower, draftRest, set forceRainbow(v) { forceRainbow = v; }, enterShop, leaveShop, buyStand, setState, useItem, nextItem, addToBag, dropCoins, placeChest, startFloor, spawnWave, ENEMY, ITEMS, makeEnemy };
 })();

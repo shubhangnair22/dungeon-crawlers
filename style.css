@@ -715,3 +715,41 @@ body.lefty .key.kr { right: auto; left: 104px; }
   #tpName { font-size: 18px; }
   .tp-sub { font-size: 13px; }
 }
+
+/* ---------- 2.6.0: creature mastery ---------- */
+.ix-card { position: relative; cursor: pointer; }
+.ix-card.tier1 { border-color: #a8703f; }
+.ix-card.tier2 { border-color: #b9c2cc; }
+.ix-card.tier3 { border-color: #e2bd4f; box-shadow: 0 0 0 1px #e2bd4f, 0 0 12px rgba(226,189,79,0.35); }
+.ix-pips { display: flex; gap: 4px; justify-content: center; margin-top: 3px; }
+.ix-pips span { width: 12px; height: 12px; border-radius: 50%; background: #2c3037; border: 1.5px solid #5b616b; }
+.ix-pips span.on.t1 { background: #b97a45; border-color: #e0a676; }
+.ix-pips span.on.t2 { background: #b9c2cc; border-color: #eef2f6; }
+.ix-pips span.on.t3 { background: #e2bd4f; border-color: #fff0b8; }
+.ix-detail { position: absolute; inset: 0; z-index: 5; display: flex; align-items: center; justify-content: center;
+  background: rgba(10,12,15,0.62); padding: calc(12px + var(--sat)) 12px calc(12px + var(--sab)); }
+.ix-detail.hidden { display: none; }
+.ixd-box { background: var(--panel); border: 2px solid var(--gold); border-radius: 18px; padding: 16px 18px 14px;
+  width: min(92vw, 400px); max-height: 100%; overflow-y: auto; text-align: center; box-shadow: 0 12px 40px rgba(0,0,0,0.6); }
+.ixd-box canvas { width: 96px; height: 96px; border-radius: 14px; background: radial-gradient(circle at 50% 45%, #5b616b, #3a3f47); }
+.ixd-name { font-size: 24px; font-weight: 900; margin-top: 4px; }
+.ixd-kills { font-size: 16px; color: var(--muted); margin-bottom: 8px; }
+.ixd-tiers { display: flex; flex-direction: column; gap: 6px; text-align: left; }
+.ixd-tier { border-radius: 12px; padding: 7px 10px; background: #262a31; border: 2px solid #3d424b; opacity: 0.8; }
+.ixd-tier.done { opacity: 1; }
+.ixd-tier.t1.done { border-color: #b97a45; }
+.ixd-tier.t2.done { border-color: #b9c2cc; }
+.ixd-tier.t3.done { border-color: #e2bd4f; }
+.ixd-tname { font-size: 16px; font-weight: 900; }
+.ixd-tier.t1 .ixd-tname { color: #e0a676; } .ixd-tier.t2 .ixd-tname { color: #dfe5ea; } .ixd-tier.t3 .ixd-tname { color: #f0d27a; }
+.ixd-treward { font-size: 15px; color: #d3d7dc; }
+.ixd-next { margin-top: 8px; font-size: 16px; font-weight: 800; color: #8fd49a; }
+#ixClose { margin-top: 10px; }
+.toast { position: fixed; left: 50%; top: calc(10px + var(--sat)); transform: translate(-50%, -140%); z-index: 30;
+  background: rgba(24,26,31,0.95); border: 2px solid var(--gold); border-radius: 14px; padding: 6px 14px 7px;
+  text-align: center; pointer-events: none; transition: transform 0.35s ease; max-width: min(86vw, 420px); }
+.toast.show { transform: translate(-50%, 0); }
+.toast.hidden { display: none; }
+.t-title { font-size: 18px; font-weight: 900; color: #f3e3b8; }
+.t-sub { font-size: 14px; color: #d3d7dc; }
+@media (orientation: portrait) { .toast { top: calc(92px + var(--sat)); } }

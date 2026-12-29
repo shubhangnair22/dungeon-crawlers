@@ -51,6 +51,10 @@ Once a player has reached floor 11, the arrows above Play switch the start betwe
 A Tower 2 start gives 10 power-up picks ("Pick the rest for me" chooses randomly), the crawler's own weapon,
 and `T2_START_COINS` (700) for the Shop. Change `T2_START_PICKS` / `T2_START_COINS` in `game.js` to tune it.
 
+## Creature mastery
+Each creature in the Index has Bronze / Silver / Gold tiers from kill counts (`MASTERY_GOALS` in `game.js`).
+Bronze +5%, Silver +10%, Gold +15% damage to that creature, and Gold also cuts its damage to you by 10%.
+
 ## Coins, chests & the Shop
 - Enemies drop coins on the ground. Walk over them to collect. After the last enemy on a floor dies you get 4 seconds to grab the rest.
 - Some floors have a chest (heal, Rage, Swiftness or coins) and spike traps that hurt enemies too.
