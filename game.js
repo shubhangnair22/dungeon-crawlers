@@ -219,6 +219,10 @@ const TWINS = [
 // Also change CACHE_VERSION in sw.js to match, so installed copies pick up the new version.
 // Add new entries at the TOP; the game shows the first entry's version.
 const PATCH_NOTES = [
+  { v: '2.5.1', type: 'small', title: 'Shop fixes', notes: [
+    'The Health Potion now goes in your bag. Drink it with the Item button whenever you need it, and it heals 60.',
+    'Full Heal is gone from the Shop, because the Pool of Life heals you right after it anyway.',
+    'Fixed: the weapon upgrade in the Shop said "Level 3 \u2192 4" when your weapon was already at the max level.' ] },
   { v: '2.5.0', type: 'big', title: 'Start at Tower 2', notes: [
     'Once you\u2019ve reached Tower 2, you can start new runs there. Use the arrows above Play to switch between Tower 1 and Tower 2.',
     'A Tower 2 start gives you 10 power-up picks (tap Pick the rest for me to let the game choose), then 700 coins to spend in the Shop.',
@@ -3604,8 +3608,9 @@ function drawMiniBar(e) {
 //   forSale: false = exists, but the shop doesn't sell it yet
 const BAG_SLOTS = 3, BAG_STACK = 9;
 const ITEMS = {
-  potion:   { name: 'Health Potion',   kind: 'instant', price: 150,  desc: 'Heals 50 health right now.' },
-  fullheal: { name: 'Full Heal',       kind: 'instant', price: 300, desc: 'Heals you back to full health.' },
+  potion:   { name: 'Health Potion',   kind: 'bag', qty: 1, price: 150, desc: 'Goes in your bag. Drink it with the Item button whenever you need it: heals 60 health.' },
+  // Not sold: the Pool of Life heals you to full right after the Shop, so an instant heal there is wasted
+  fullheal: { name: 'Full Heal',       kind: 'instant', price: 300, forSale: false, desc: 'Heals you back to full health.' },
   heart:    { name: 'Heart Container', kind: 'instant', price: 350, desc: '+20 max health, and heals 20.' },
   bomb:     { name: 'Bombs',           kind: 'bag', qty: 2, price: 250, desc: '2 bombs. Throw one with the Item button: it explodes after 1 second and hits everything nearby.' },
   rage:     { name: 'Rage Potion',     kind: 'bag', qty: 1, price: 200, desc: 'Drink it whenever you want: +50% damage for 15 seconds.' },
@@ -3630,6 +3635,10 @@ function useItem() {
   if (!slot) return;
   if (slot.id === 'bomb') throwBomb();
   else if (slot.id === 'rage') { G.buffs.rage = BUFF_SECS; addRing(p.x, p.y, p.r, p.r * 3, 0.4, 'rgba(240,120,80,0.9)', 4); addText(p.x, p.y - p.r - 18, 'Rage!', '#f08a5a', 24); }
+  else if (slot.id === 'potion') {
+    if (p.hp >= p.maxHp) { addText(p.x, p.y - p.r - 18, 'Health is full', '#cfd6de', 20); return; } // don't waste it
+    healPlayer(60); addRing(p.x, p.y, p.r, p.r * 2.6, 0.4, 'rgba(120,230,140,0.9)', 4);
+  }
   else if (slot.id === 'charm') { p.charm = Math.min(6, (p.charm || 0) + 3); addRing(p.x, p.y, p.r, p.r * 2.6, 0.4, 'rgba(150,200,255,0.9)', 4); addText(p.x, p.y - p.r - 18, 'Shield ×' + p.charm, '#a8cff5', 22); }
   slot.n--;
   if (slot.n <= 0) { p.bag.splice(p.bagSel, 1); p.bagSel = Math.max(0, Math.min(p.bagSel, p.bag.length - 1)); }
@@ -3731,8 +3740,8 @@ function makeStock() {
   const p = G.p, s = [];
   for (const k of shuffled(Object.keys(WEAPONS).filter((k) => k !== p.weapon && weaponAvailable(k))).slice(0, 2)) s.push({ type: 'weapon', key: k, price: WEAPON_PRICE });
   s.push({ type: 'wup', price: UPGRADE_PRICE });
-  for (const id of ['potion', 'fullheal', 'heart']) s.push({ type: 'item', id, price: ITEMS[id].price });
-  const extras = Object.keys(ITEMS).filter((id) => ITEMS[id].forSale !== false && !['potion', 'fullheal', 'heart'].includes(id));
+  for (const id of ['potion', 'heart']) s.push({ type: 'item', id, price: ITEMS[id].price });
+  const extras = Object.keys(ITEMS).filter((id) => ITEMS[id].forSale !== false && !['potion', 'heart'].includes(id));
   for (const id of shuffled(extras)) { if (s.length >= SHOP_SPOTS.length) break; s.push({ type: 'item', id, price: ITEMS[id].price }); }
   return s.map((st, i) => ({ ...st, x: SHOP_SPOTS[i][0], y: SHOP_SPOTS[i][1], sold: false }));
 }
@@ -3747,7 +3756,11 @@ function standDesc(st) {
     const w = WEAPONS[st.key], l = weaponLevel(p, st.key);
     return `Swap your ${WEAPONS[p.weapon].name} for this. Special: ${w.special.name}.${l > 1 ? ` Your Level ${l} is kept.` : ''}`;
   }
-  if (st.type === 'wup') { const k = p.weapon, l = weaponLevel(p, k); return `Upgrades the weapon you're holding. Level ${l} → ${l + 1}: ${weaponUpDesc(WEAPONS[k].name, k, l + 1)}`; }
+  if (st.type === 'wup') {
+    const k = p.weapon, l = weaponLevel(p, k);
+    if (l >= WEAPON_MAX_LVL) return `Your ${WEAPONS[k].name} is already at the max level (${WEAPON_MAX_LVL}). Switch weapons to upgrade another one.`;
+    return `Upgrades the weapon you're holding. Level ${l} → ${l + 1}: ${weaponUpDesc(WEAPONS[k].name, k, l + 1)}`;
+  }
   return ITEMS[st.id].desc;
 }
 // Why a stand can't be bought right now ('' = it can)
@@ -3760,7 +3773,7 @@ function standBlock(st) {
     const it = ITEMS[st.id];
     if (it.kind === 'bag' && !p.bag.find((b) => b.id === st.id) && p.bag.length >= BAG_SLOTS) return 'Bag full';
     if (it.kind === 'passive' && p.passives[st.id]) return 'You have it';
-    if (st.id === 'potion' || st.id === 'fullheal') { if (p.hp >= p.maxHp) return 'Health is full'; }
+    if (st.id === 'fullheal' && p.hp >= p.maxHp) return 'Health is full';
   }
   if ((p.coins || 0) < st.price) return `Need ${st.price - (p.coins || 0)} more`;
   return '';
@@ -3772,8 +3785,7 @@ function buyStand(st) {
   else if (st.type === 'wup') { p.wlvl[p.weapon] = Math.min(WEAPON_MAX_LVL, weaponLevel(p) + 1); p.atkCount = 0; }
   else {
     const it = ITEMS[st.id];
-    if (st.id === 'potion') healPlayer(50);
-    else if (st.id === 'fullheal') healPlayer(p.maxHp);
+    if (st.id === 'fullheal') healPlayer(p.maxHp);
     else if (st.id === 'heart') { p.maxHp += 20; healPlayer(20); }
     else if (it.kind === 'bag') { if (!addToBag(st.id, it.qty || 1)) return; }
     else if (it.kind === 'passive') p.passives[st.id] = 1;
