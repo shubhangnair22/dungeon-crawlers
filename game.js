@@ -50,6 +50,9 @@ function floorLabelLong(n) { return `Tower ${towerOf(n)}, Floor ${localFloor(n)}
 // Damage keeps rising in Tower 2 but more gently, so Tower 2 is harder without being instant death
 function dmgFloor(f) { return f <= TOWER_FLOORS ? f : TOWER_FLOORS + (f - TOWER_FLOORS) * 0.6; }
 const RED = '#ff6a5c', GREEN = '#6ee68a';
+// Bosses walk at most 85% of the slowest crawler's speed (Knight, 205), so you can always outrun one.
+// (Charges and dashes are attacks and have their own speed.)
+const BOSS_SPEED_CAP = 0.85 * 205;
 
 const CHARACTERS = {
   knight: {
@@ -216,6 +219,9 @@ const TWINS = [
 // Also change CACHE_VERSION in sw.js to match, so installed copies pick up the new version.
 // Add new entries at the TOP; the game shows the first entry's version.
 const PATCH_NOTES = [
+  { v: '2.4.2', type: 'small', title: 'Shiny coins, faster bosses', notes: [
+    'Coins on the ground now float gently and sparkle, so they\u2019re easier to spot.',
+    'Bosses walk a bit faster, so they\u2019re harder to kite. You can still always outrun them.' ] },
   { v: '2.4.1', type: 'small', title: 'Quality of life', notes: [
     'Coins no longer spin.',
     'The game now pauses by itself whenever the screen is covered or interrupted, including Apple Screen Time limits and Screen Distance.',
@@ -1148,7 +1154,7 @@ function makeBoss(def, x, y) {
   if (def.final) hp = Math.round(hp * 1.6);
   return {
     type: 'boss', name: def.name, shape: def.shape || null, x, y, r: def.r, hp, maxHp: hp, color: def.color,
-    speed: 58 + 3 * df, dmg: Math.round(12 + 2 * df), projDmg: Math.round(6 + 1.5 * df), aoeDmg: Math.round(15 + 2.5 * df),
+    speed: 72 + 4 * df, dmg: Math.round(12 + 2 * df), projDmg: Math.round(6 + 1.5 * df), aoeDmg: Math.round(15 + 2.5 * df),
     attacks: def.attacks, minion: def.minion || 'slime', ai: 0, final: !!def.final, enraged: false,
     interval: f === TWIN_FLOOR ? 2.5 : towerOf(f) === 2 ? Math.max(1.35, 2.5 - 0.11 * L) : Math.max(1.7, 3.3 - 0.16 * f),
     atkT: 1.6, windup: 0, pending: null, lock: 0, charging: false, cdx: 0, cdy: 0, chargeLeft: 0,
@@ -1825,7 +1831,7 @@ function updateBoss(b, dt) {
     banner('The Leviathan is enraged!', 'It attacks faster now');
     addRing(b.x, b.y, b.r, b.r * 4, 0.8, 'rgba(120,200,240,0.9)', 8);
   }
-  const sp = b.speed * slowFactor(b);
+  const sp = Math.min(b.speed, BOSS_SPEED_CAP) * slowFactor(b);
   if (d > b.r + p.r + 6) { b.x += (dx / d) * sp * dt; b.y += (dy / d) * sp * dt; }
   b.face = Math.atan2(dy, dx);
   clampToRoom(b);
@@ -3200,7 +3206,7 @@ function dropCoins(x, y, total) {
   while (total > 0) {
     const v = total >= 6 ? 5 : 1; total -= v;
     const a = rand(0, TAU), s = rand(70, 200);
-    G.coins.push({ x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s, z: 0, vz: rand(170, 270), val: v, t: 0, spin: rand(0, TAU) });
+    G.coins.push({ x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s, z: 0, vz: rand(170, 270), val: v, t: 0, ph: rand(0, 10) });
   }
 }
 function enemyCoins(e) {
@@ -3239,18 +3245,37 @@ function coinPopup(v) {
   addText(p.x, p.y - p.r - 18, '+' + v, GOLD, v > 1 ? 22 : 19);
   G.coinTxt = G.texts[G.texts.length - 1]; G.coinTxt.n = v;
 }
-function drawCoin(g, x, y, r, spin) {
+function drawCoin(g, x, y, r, spin, shine = -1) {
   const w = Math.max(0.25, Math.abs(Math.cos(spin)));
   g.fillStyle = '#9a7424'; g.beginPath(); g.ellipse(x, y + 1.5, r * w, r, 0, 0, TAU); g.fill();
   g.fillStyle = GOLD; g.beginPath(); g.ellipse(x, y, r * w, r, 0, 0, TAU); g.fill();
   g.strokeStyle = '#8a6a1e'; g.lineWidth = 1.5; g.stroke();
   if (w > 0.5) { g.fillStyle = 'rgba(255,250,220,0.7)'; g.beginPath(); g.ellipse(x - r * 0.25 * w, y - r * 0.3, r * 0.3 * w, r * 0.22, 0, 0, TAU); g.fill(); }
+  if (shine >= 0 && shine <= 1) {
+    // a bright streak sweeps across the face...
+    g.save(); g.beginPath(); g.arc(x, y, r, 0, TAU); g.clip();
+    const sx = x - r * 1.6 + shine * r * 3.2;
+    g.strokeStyle = 'rgba(255,255,240,0.85)'; g.lineWidth = r * 0.45;
+    g.beginPath(); g.moveTo(sx - r * 0.6, y + r); g.lineTo(sx + r * 0.6, y - r); g.stroke();
+    g.restore();
+    // ...and a little star twinkles at the top
+    const k = Math.sin(shine * Math.PI), sz = r * 0.9 * k;
+    if (sz > 0.5) {
+      const cx = x + r * 0.55, cy = y - r * 0.75;
+      g.fillStyle = `rgba(255,255,235,${0.9 * k})`;
+      g.beginPath(); g.moveTo(cx, cy - sz); g.lineTo(cx + sz * 0.22, cy - sz * 0.22); g.lineTo(cx + sz, cy); g.lineTo(cx + sz * 0.22, cy + sz * 0.22);
+      g.lineTo(cx, cy + sz); g.lineTo(cx - sz * 0.22, cy + sz * 0.22); g.lineTo(cx - sz, cy); g.lineTo(cx - sz * 0.22, cy - sz * 0.22); g.closePath(); g.fill();
+    }
+  }
 }
 function drawCoins() {
   for (const c of G.coins) {
     const r = c.val > 1 ? 10 : 7;
-    ctx.fillStyle = 'rgba(0,0,0,0.25)'; ctx.beginPath(); ctx.ellipse(c.x, c.y + r * 0.7, r * 0.9, r * 0.35, 0, 0, TAU); ctx.fill();
-    drawCoin(ctx, c.x, c.y - c.z * 0.12, r, 0);
+    const ph = c.ph || 0, bob = c.z > 0 ? 0 : Math.sin(clock * 3 + ph) * 2.2;   // gentle float once it has landed
+    const cyc = (clock * 0.55 + ph * 0.1) % 1, shine = cyc < 0.25 ? cyc / 0.25 : -1;  // glint about every 2 seconds
+    const sh = 1 - bob * 0.06;
+    ctx.fillStyle = 'rgba(0,0,0,0.25)'; ctx.beginPath(); ctx.ellipse(c.x, c.y + r * 0.7, r * 0.9 * sh, r * 0.35 * sh, 0, 0, TAU); ctx.fill();
+    drawCoin(ctx, c.x, c.y - c.z * 0.12 - 2 + bob, r, 0, shine);
   }
 }
 
