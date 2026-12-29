@@ -4023,6 +4023,12 @@ function frame(ts) {
 // Every creature in the Index has 3 tiers, earned by defeating it. Kills from before 2.6.0 count too.
 // The bonus only applies against that one creature.
 const MASTERY_GOALS = { t1: [15, 60, 150], t2: [10, 40, 100], mini: [1, 4, 10], boss: [1, 3, 6] };
+// Each creature's own kill goals, based on how many a full run has (bot average):
+// Bronze about half a run, Silver about 3 runs, Gold about 8 runs, so every creature takes similar effort.
+const MASTERY_CREATURE_GOALS = {
+  slime: [50, 300, 800], bat: [40, 250, 700], skeleton: [50, 300, 800], archer: [30, 200, 500], healer: [15, 80, 225], brute: [20, 100, 275],
+  puffer: [35, 225, 600], crab: [30, 175, 450], shark: [45, 275, 700], jelly: [35, 200, 550], squid: [20, 100, 300], eel: [20, 125, 350], seahorse: [10, 55, 150],
+};
 const MASTERY_TIERS = ['Bronze', 'Silver', 'Gold'];
 const MASTERY_DMG = [0, 0.05, 0.10, 0.15];   // extra damage you deal to it, by tier
 const MASTERY_GUARD = 0.10;                  // Gold: it hits you for 10% less
@@ -4033,7 +4039,7 @@ function masteryGoals(key) {
     const kinds = ['t1', 'boss', 't2', 'boss', 'mini'];
     INDEX_GROUPS.forEach((g, i) => { for (const it of g.items) masteryKind[it.key] = kinds[i]; });
   }
-  return MASTERY_GOALS[masteryKind[key]] || null;
+  return MASTERY_CREATURE_GOALS[key] || MASTERY_GOALS[masteryKind[key]] || null;
 }
 function masteryTier(key) {
   const goals = masteryGoals(key), n = (settings.kills && settings.kills[key]) || 0;

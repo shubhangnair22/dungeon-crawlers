@@ -52,7 +52,7 @@ A Tower 2 start gives 10 power-up picks ("Pick the rest for me" chooses randomly
 and `T2_START_COINS` (700) for the Shop. Change `T2_START_PICKS` / `T2_START_COINS` in `game.js` to tune it.
 
 ## Creature mastery
-Each creature in the Index has Bronze / Silver / Gold tiers from kill counts (`MASTERY_GOALS` in `game.js`).
+Each creature in the Index has Bronze / Silver / Gold tiers from kill counts: `MASTERY_CREATURE_GOALS` in `game.js` (about half a run / 3 runs / 8 runs of that creature), with `MASTERY_GOALS` for bosses and mini-bosses.
 Bronze +5%, Silver +10%, Gold +15% damage to that creature, and Gold also cuts its damage to you by 10%.
 
 ## Coins, chests & the Shop
