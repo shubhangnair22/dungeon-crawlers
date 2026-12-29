@@ -46,6 +46,11 @@ On a computer, key hints appear next to the buttons.
 | Buy / leave (in the Shop) | B or Enter |
 | Pause / resume | Esc (or P) |
 
+## Starting at Tower 2
+Once a player has reached floor 11, the arrows above Play switch the start between Tower 1 and Tower 2.
+A Tower 2 start gives 10 power-up picks ("Pick the rest for me" chooses randomly), the crawler's own weapon,
+and `T2_START_COINS` (700) for the Shop. Change `T2_START_PICKS` / `T2_START_COINS` in `game.js` to tune it.
+
 ## Coins, chests & the Shop
 - Enemies drop coins on the ground. Walk over them to collect. After the last enemy on a floor dies you get 4 seconds to grab the rest.
 - Some floors have a chest (heal, Rage, Swiftness or coins) and spike traps that hurt enemies too.

@@ -599,7 +599,7 @@ body.trident .atk .ico-sword, body.trident .atk .ico-bow { display: none; }
 .save-note { margin-top: 8px; }
 
 /* Short portrait phones (iPhone SE size): compact main menu */
-@media (orientation: portrait) and (max-height: 640px) {
+@media (orientation: portrait) and (max-height: 700px) {
   #menu { padding-top: calc(58px + var(--sat)); }
   #menu .panel { padding: 14px 18px 12px; }
   #menu .title { font-size: 34px; margin-bottom: 2px; }
@@ -675,3 +675,43 @@ body.lefty .key.kr { right: auto; left: 104px; }
   .chip { font-size: 14px; line-height: 19px; }
 }
 #perkList { white-space: pre-line; }
+
+/* ---------- 2.5.0: start tower picker ---------- */
+.tower-pick { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 4px 0 2px; }
+.tp-arrow { width: 52px; height: 52px; flex: none; border-radius: 14px; font-size: 22px; font-weight: 900; color: var(--text);
+  background: rgba(40,44,52,0.9); border: 2px solid rgba(255,255,255,0.3); }
+.tp-arrow:active { transform: scale(0.94); }
+.tp-label { flex: 1; display: flex; flex-direction: column; align-items: center; text-align: center; line-height: 1.15; }
+#tpName { font-size: 20px; font-weight: 900; }
+.tp-sub { font-size: 14px; color: #c3c8cf; margin-top: 2px; }
+.tower-pick.locked #tpName { color: #9aa0a8; }
+#playBtn:disabled { opacity: 0.45; }
+#perksRandom { margin-top: 10px; position: sticky; bottom: 0; z-index: 2; box-shadow: 0 -8px 16px rgba(20,22,26,0.85); }
+#perksRandom.hidden { display: none; }
+
+/* Menu: one column normally; two columns on sideways phones so nothing needs scrolling */
+.menu-head, .menu-actions, .menu-foot { display: contents; }
+@media (orientation: landscape) and (max-height: 500px) {
+  #menu .menu-panel {
+    display: grid; grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr); grid-template-rows: 1fr auto;
+    column-gap: 18px; align-items: center; width: min(100%, 680px);
+  }
+  #menu .menu-head { display: block; grid-column: 1; grid-row: 1; }
+  #menu .menu-foot { display: block; grid-column: 1; grid-row: 2; align-self: end; }
+  #menu .menu-actions { display: block; grid-column: 2; grid-row: 1 / span 2; }
+  #menu .menu-actions > :first-child { margin-top: 0; }
+  #menu .title { font-size: 34px; }
+  #menu .tagline { font-size: 15px; }
+  #menu .btn { min-height: 48px; margin-top: 7px; font-size: 19px; }
+  #menu .tower-pick { margin: 6px 0 0; }
+  #menu .tp-arrow { width: 46px; height: 46px; }
+  #tpName { font-size: 18px; }
+  .tp-sub { font-size: 13px; }
+  #menu .fine { margin-top: 4px; font-size: 13px; }
+}
+@media (orientation: portrait) and (max-height: 700px) {
+  #menu .tower-pick { margin: 6px 0 0; }
+  #menu .tp-arrow { width: 46px; height: 46px; }
+  #tpName { font-size: 18px; }
+  .tp-sub { font-size: 13px; }
+}

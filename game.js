@@ -219,6 +219,10 @@ const TWINS = [
 // Also change CACHE_VERSION in sw.js to match, so installed copies pick up the new version.
 // Add new entries at the TOP; the game shows the first entry's version.
 const PATCH_NOTES = [
+  { v: '2.5.0', type: 'big', title: 'Start at Tower 2', notes: [
+    'Once you\u2019ve reached Tower 2, you can start new runs there. Use the arrows above Play to switch between Tower 1 and Tower 2.',
+    'A Tower 2 start gives you 10 power-up picks (tap Pick the rest for me to let the game choose), then 700 coins to spend in the Shop.',
+    'You keep your crawler\u2019s own weapon. Climbing the full tower still gives you more, so it\u2019s worth doing.' ] },
   { v: '2.4.2', type: 'small', title: 'Shiny coins, faster bosses', notes: [
     'Coins on the ground now float gently and sparkle, so they\u2019re easier to spot.',
     'Bosses walk a bit faster, so they\u2019re harder to kite. You can still always outrun them.' ] },
@@ -321,6 +325,7 @@ try {
 if (!settings.unlocked || typeof settings.unlocked !== 'object') settings.unlocked = {};
 if (!settings.kills || typeof settings.kills !== 'object') settings.kills = {};
 settings.best = Number(settings.best) || 0;
+settings.startTower = settings.startTower === 2 ? 2 : 1;
 // Unlock any crawler the saved best floor already qualifies for. This covers players
 // who reached a floor before that crawler was added to the game.
 function syncUnlocks() {
@@ -975,11 +980,45 @@ function freshRunState() {
     coins: [], chests: [], traps: [], bombs: [], buffs: { rage: 0, swift: 0 }, shop: null, shopNear: null, miniDone: false,
   };
 }
+// ----- Where a new run starts: Tower 1, or Tower 2 once you've reached it -----
+// A Tower 2 start is a little weaker than a full climb on purpose: you get 10 power-up picks
+// (or let the game pick them) and T2_START_COINS for the Shop, instead of everything Tower 1 would give you.
+const T2_START_PICKS = 10, T2_START_COINS = 700;
+function tower2Unlocked() { return settings.best >= TOWER2_FIRST; }
+function startTower() { return settings.startTower === 2 && tower2Unlocked() ? 2 : 1; }
+function updateTowerPick() {
+  const t = settings.startTower === 2 ? 2 : 1, locked = t === 2 && !tower2Unlocked();
+  $('#tpName').textContent = (locked ? '🔒 ' : '') + `Start at Tower ${t}`;
+  $('#tpSub').textContent = t === 1 ? 'The full climb'
+    : locked ? 'Reach Tower 2 once to unlock'
+    : `${T2_START_PICKS} power-ups + ${T2_START_COINS} coins for the Shop`;
+  $('#towerPick').classList.toggle('locked', locked);
+  $('#playBtn').disabled = locked;
+}
+function switchTower() {
+  settings.startTower = settings.startTower === 2 ? 1 : 2;
+  saveSettings(); updateTowerPick();
+}
 function newRun() {
   clearRun();
   G = freshRunState();
+  if (startTower() === 2) { startTower2Draft(); return; }
   startFloor(1);
   setState('playing');
+}
+function startTower2Draft() {
+  G.floor = TOWER_FLOORS; G.phase = 'done'; G.draft = T2_START_PICKS;
+  buildFloor(TOWER_FLOORS); rebuildBossBars();
+  saveRun('perks');
+  showPerks();
+}
+// "Pick the rest for me": choose randomly from the cards on offer until the draft is done
+function draftRest() {
+  if (!G || !G.draft || state !== 'perks') return;
+  let guard = 0;
+  while (G && G.draft && state === 'perks' && G.perkChoices && guard++ < 50) {
+    const c = G.perkChoices; choosePerk(c[randi(0, c.length - 1)]);
+  }
 }
 
 // ===================== Save & continue =====================
@@ -997,6 +1036,7 @@ function saveRun(stage) {
       coins: p.coins || 0, bag: p.bag, bagSel: p.bagSel || 0, passives: p.passives, charm: p.charm || 0 },
   };
   if (stage === 'shop' && G.shop) data.shop = G.shop.stands;
+  if (G.draft) data.draft = G.draft;
   try { localStorage.setItem(RUN_KEY, JSON.stringify(data)); } catch (e) { /* storage full or blocked: play on without saving */ }
 }
 function loadRun() {
@@ -1009,7 +1049,7 @@ function loadRun() {
 }
 function clearRun() { try { localStorage.removeItem(RUN_KEY); } catch (e) { /* ignore */ } }
 function runLabel(d) {
-  const where = d.stage === 'tower' ? 'Tower 2 entrance' : d.stage === 'shop' ? 'The Shop' : floorLabel(d.floor) + (d.stage === 'floor' ? '' : ' (cleared)');
+  const where = d.draft ? 'Tower 2 start (choosing power-ups)' : d.stage === 'tower' ? 'Tower 2 entrance' : d.stage === 'shop' ? 'The Shop' : floorLabel(d.floor) + (d.stage === 'floor' ? '' : ' (cleared)');
   return `${where} · ${CHARACTERS[d.p.char].name.replace('\u00AD', '')}`;
 }
 function continueRun() {
@@ -1025,6 +1065,7 @@ function continueRun() {
   p.bagSel = clamp(d.p.bagSel || 0, 0, Math.max(0, p.bag.length - 1));
   p.maxHp = Math.max(1, d.p.maxHp || 100); p.hp = clamp(d.p.hp || p.maxHp, 1, p.maxHp);
   G.kills = d.kills || 0; G.time = d.time || 0;
+  G.draft = d.stage === 'perks' ? clamp(Number(d.draft) || 0, 0, T2_START_PICKS) : 0;
   if (d.stage === 'floor') {
     startFloor(d.floor);
     setState('playing');
@@ -2760,6 +2801,7 @@ function updateHud() {
   let info = towerOf(G.floor) === 2 ? `T2 · Floor ${localFloor(G.floor)}/${TOWER_FLOORS}` : `Floor ${G.floor} / ${TOWER_FLOORS}`;
   if (G.phase === 'pool') info = 'Tower 2 · Pool of Life';
   if (G.phase === 'shop') info = 'The Shop';
+  if (G.draft) info = 'Tower 2 start';
   if (G.phase === 'waves' || G.phase === 'intro') info += ` · Wave ${Math.max(1, G.wave)}/${G.waves}`;
   else if (G.phase === 'boss') info += ' · Boss';
   else if ((G.phase === 'cleared' || G.phase === 'done') && G.phase !== 'shop') info += ' · Cleared';
@@ -2805,7 +2847,7 @@ function setState(s) {
 }
 
 function goMenu() {
-  G = null; buildFloor(1); rebuildBossBars(); updateMenuBest(); updateContinueUI();
+  G = null; buildFloor(1); rebuildBossBars(); updateMenuBest(); updateContinueUI(); updateTowerPick();
   setState('menu');
   applyUpdateIfSafe();
 }
@@ -2890,6 +2932,10 @@ function showPerks() {
     const max = isW ? WEAPON_MAX_LVL : PERKS[id].max;
     if (lvl + 2 <= max && (forceRainbow || Math.random() < RAINBOW_CHANCE)) G.perkDouble[id] = true;
   }
+  const drafting = !!G.draft;
+  $('#perksTitle').textContent = drafting ? 'Tower 2 start' : 'Choose a Power-up';
+  $('#perksSub').textContent = drafting ? `Power-up ${T2_START_PICKS - G.draft + 1} of ${T2_START_PICKS}. Pick one, or let the game pick the rest.` : 'Pick one to take to the next floor.';
+  $('#perksRandom').classList.toggle('hidden', !drafting);
   const wrap = $('#perkCards');
   wrap.innerHTML = '';
   picks.forEach((id, i) => {
@@ -2952,6 +2998,12 @@ function choosePerk(id) {
   }
   if (id === 'health') { p.maxHp += 10 * gain; p.hp = Math.min(p.maxHp, p.hp + 10 * gain); }
   G.perkChoices = null; G.perkDouble = null;
+  if (G.draft) {
+    G.draft--;
+    if (G.draft > 0) { saveRun('perks'); showPerks(); return; }
+    G.draft = 0; p.coins = T2_START_COINS; G.fromDraft = true;
+    enterShop(); return;
+  }
   if (G.floor === TOWER_FLOORS) { enterShop(); return; }
   startFloor(G.floor + 1);
   setState('playing');
@@ -3123,6 +3175,8 @@ window.addEventListener('keydown', (e) => {
   if (state !== 'playing') return;
   if (e.repeat) return;
   input.keys.add(k);
+  if (state === 'menu' && (k === 'arrowleft' || k === 'arrowright')) switchTower();
+  if (k === 'r' && state === 'perks' && G && G.draft) draftRest();
   if (k === 'f') useItem();
   if (k === 'r') nextItem();
   if ((k === 'b' || k === 'enter') && G && G.phase === 'shop') shopAction();
@@ -3165,6 +3219,9 @@ $('#playBtn').addEventListener('click', () => {
   setState('confirmNew');
 });
 $('#continueBtn').addEventListener('click', continueRun);
+$('#tpPrev').addEventListener('click', switchTower);
+$('#tpNext').addEventListener('click', switchTower);
+$('#perksRandom').addEventListener('click', draftRest);
 $('#confirmYes').addEventListener('click', newRun);
 $('#confirmNo').addEventListener('click', () => setState('menu'));
 $('#notesBtn').addEventListener('click', showNotes);
@@ -3737,7 +3794,8 @@ function enterShop(stock) {
   G.cam.x = p.x; G.cam.y = p.y;
   G.shop = { stands: stock || makeStock() };
   buildFloor(TOWER_FLOORS); rebuildBossBars();
-  banner('The Shop', 'Walk up to an item to buy it');
+  banner('The Shop', G.fromDraft ? `You have ${T2_START_COINS} coins to spend` : 'Walk up to an item to buy it');
+  G.shopIntroT = G.fromDraft ? 7 : 0; G.fromDraft = false;
   saveRun('shop');
   setState('playing');
 }
@@ -3759,6 +3817,7 @@ function shopTarget() {
 }
 function updateShop() {
   const p = G.p;
+  if (G.shopIntroT > 0) G.shopIntroT -= 1 / 60;
   // stands are solid: walk around them
   for (const st of G.shop.stands) {
     const dx = p.x - st.x, dy = p.y - st.y;
@@ -3814,13 +3873,21 @@ function drawShop() {
 const shopPanel = $('#shopPanel'), shopBuy = $('#shopBuy'), btnItem = $('#btnItem'), btnItemNext = $('#btnItemNext'), hudChips = $('#hudChips');
 function updateShopPanel() {
   const near = G && state === 'playing' && G.phase === 'shop' ? G.shopNear : null;
+  const intro = !near && G && state === 'playing' && G.phase === 'shop' && G.shopIntroT > 0;
   let key = 'none';
-  if (near === 'door') key = 'door';
+  if (intro) key = 'intro';
+  else if (near === 'door') key = 'door';
   else if (near) key = `st${G.shop.stands.indexOf(near)}|${standBlock(near)}|${G.p.weapon}|${G.p.coins}`;
   setIf('shopPanel', key, () => {
-    shopPanel.classList.toggle('hidden', !near);
-    if (!near) return;
+    shopPanel.classList.toggle('hidden', !near && !intro);
     const nm = shopPanel.querySelector('.sp-name'), ds = shopPanel.querySelector('.sp-desc');
+    if (intro) {
+      nm.textContent = 'Your power-ups';
+      ds.textContent = perkSummary().split('\n')[0].replace(/^Power-ups: /, '');
+      shopBuy.textContent = 'Got it'; shopBuy.disabled = false;
+      return;
+    }
+    if (!near) return;
     if (near === 'door') {
       nm.textContent = 'Leave the shop';
       ds.textContent = 'Head into Tower 2. You can\u2019t come back to this shop.';
@@ -3837,6 +3904,7 @@ function updateShopPanel() {
 function shopAction() {
   if (!G || G.phase !== 'shop' || state !== 'playing') return;
   const near = G.shopNear;
+  if (!near && G.shopIntroT > 0) { G.shopIntroT = 0; return; }
   if (near === 'door') leaveShop(); else if (near) buyStand(near);
 }
 function updateItemButton() {
@@ -4050,10 +4118,11 @@ updateLeftyButtons();
 updateMenuBest();
 updateVersionUI();
 updateContinueUI();
+updateTowerPick();
 setState('menu');
 setupOffline();
 requestAnimationFrame(frame);
 
 // Small debug/test hook (harmless in production)
-window.__dc = { get G() { return G; }, get state() { return state; }, newRun, useAbility, playerAttack, setInput: (x, y, atk) => { input.jx = x; input.jy = y; input.attack = atk; }, step: (dt) => { if (state === 'playing' && G) update(dt); }, nextFloor, choosePerk, PERKS, hitEnemy, set forceRainbow(v) { forceRainbow = v; }, enterShop, leaveShop, buyStand, setState, useItem, nextItem, addToBag, dropCoins, placeChest, startFloor, spawnWave, ENEMY, ITEMS, makeEnemy };
+window.__dc = { get G() { return G; }, get state() { return state; }, newRun, useAbility, playerAttack, setInput: (x, y, atk) => { input.jx = x; input.jy = y; input.attack = atk; }, step: (dt) => { if (state === 'playing' && G) update(dt); }, nextFloor, choosePerk, PERKS, hitEnemy, switchTower, draftRest, set forceRainbow(v) { forceRainbow = v; }, enterShop, leaveShop, buyStand, setState, useItem, nextItem, addToBag, dropCoins, placeChest, startFloor, spawnWave, ENEMY, ITEMS, makeEnemy };
 })();

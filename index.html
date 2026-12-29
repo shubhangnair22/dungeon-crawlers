@@ -67,17 +67,28 @@
 <!-- Main menu -->
 <section id="menu" class="screen show">
   <div class="panel menu-panel">
+    <div class="menu-head">
     <h1 class="title">DUNGEON<br>CRAWLERS</h1>
     <p class="tagline">Climb 2 towers. 20 floors. Beat every boss.</p>
     <p id="bestFloor" class="best"></p>
+    </div>
+    <div class="menu-actions">
     <button id="continueBtn" class="btn primary continue hidden">Continue<span id="continueSub" class="cont-sub"></span></button>
+    <div id="towerPick" class="tower-pick">
+      <button id="tpPrev" class="tp-arrow" aria-label="Previous tower">◀</button>
+      <div class="tp-label"><span id="tpName">Tower 1</span><span id="tpSub" class="tp-sub"></span></div>
+      <button id="tpNext" class="tp-arrow" aria-label="Next tower">▶</button>
+    </div>
     <button id="playBtn" class="btn primary">Play</button>
     <button id="customizeBtn" class="btn">Customize Crawler</button>
     <button id="indexBtn" class="btn">Creature Index</button>
     <button id="installBtn" class="btn small install hidden">Install app · plays offline</button>
     <p id="iosTip" class="fine ios-tip hidden">To play offline: tap Share, then <b>Add to Home Screen</b>.</p>
+    </div>
+    <div class="menu-foot">
     <p class="fine">No ads · No login · Works in any orientation</p>
     <p id="versionLabel" class="version"></p>
+    </div>
   </div>
   <button id="notesBtn" class="notes-btn" aria-label="Patch notes"><span class="nb-v"></span><span class="nb-t">Patch notes</span><span class="nb-dot" aria-hidden="true"></span></button>
 </section>
@@ -160,9 +171,10 @@
 <!-- Power-up choice -->
 <section id="perks" class="screen">
   <div class="panel wide scrollable">
-    <h2>Choose a Power-up</h2>
-    <p class="sub">Pick one to take to the next floor.</p>
+    <h2 id="perksTitle">Choose a Power-up</h2>
+    <p id="perksSub" class="sub">Pick one to take to the next floor.</p>
     <div id="perkCards" class="perk-list"></div>
+    <button id="perksRandom" class="btn small hidden">Pick the rest for me</button>
   </div>
 </section>
 
