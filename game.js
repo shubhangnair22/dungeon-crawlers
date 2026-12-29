@@ -173,7 +173,7 @@ const ENEMY = {
   eel:      { name: 'Eel',        hp: 36, speed: 84,  dmg: 8,  r: 14, color: '#6c8f5e', keep: 280 },      // shoots shocking bolts
   squid:    { name: 'Squid',      hp: 44, speed: 72,  dmg: 8,  r: 17, color: '#8a6a9a', keep: 250 },      // ink splats + ink cloud that hides the view
   // mini-bosses (one per chosen floor, see MINI_FLOORS)
-  slimeking:  { name: 'Slime King',        hp: 300, speed: 60, dmg: 14, r: 34, color: '#6f9a5a', mini: true },
+  slimeking:  { name: 'Slime Tyrant',      hp: 300, speed: 60, dmg: 14, r: 34, color: '#6f9a5a', mini: true },
   boneknight: { name: 'Bone Knight',       hp: 260, speed: 70, dmg: 16, r: 26, color: '#d6d0bf', mini: true },
   hammerhead: { name: 'Hammerhead',        hp: 200, speed: 88, dmg: 16, r: 26, color: '#5f7890', mini: true },
   hermit:     { name: 'Giant Hermit Crab', hp: 300, speed: 56, dmg: 16, r: 32, color: '#c8704e', mini: true, armor: 0.3 },
@@ -224,7 +224,8 @@ const PATCH_NOTES = [
     'Bronze: +5% damage to that creature. Silver: +10%. Gold: +15%, and it hits you 10% softer.',
     'Kills from before this update count, so you might already have some tiers!',
     'Tap any creature in the Index to see its tiers and how many kills you need.',
-    'A message pops up during a run when you reach a new tier.' ] },
+    'A message pops up during a run when you reach a new tier.',
+    'The floor-4 mini-boss is now called the Slime Tyrant, so it isn\u2019t mixed up with the Slime King boss on floor 1.' ] },
   { v: '2.5.1', type: 'small', title: 'Shop fixes', notes: [
     'The Health Potion now goes in your bag. Drink it with the Item button whenever you need it, and it heals 60.',
     'Full Heal is gone from the Shop, because the Pool of Life heals you right after it anyway.',
