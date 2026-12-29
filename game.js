@@ -216,6 +216,15 @@ const TWINS = [
 // Also change CACHE_VERSION in sw.js to match, so installed copies pick up the new version.
 // Add new entries at the TOP; the game shows the first entry's version.
 const PATCH_NOTES = [
+  { v: '2.4.1', type: 'small', title: 'Quality of life', notes: [
+    'Coins no longer spin.',
+    'The game now pauses by itself whenever the screen is covered or interrupted, including Apple Screen Time limits and Screen Distance.',
+    'Picking up lots of coins at once shows one number counting up instead of a pile of +1s.',
+    'Fixed: coins grabbed after the last enemy died were lost if you quit on the floor-cleared screen.',
+    'Fixed: in portrait, boss health bars covered your coins and boosts.',
+    'The switch-item button moved up so it doesn\u2019t sit on the joystick on smaller phones.',
+    'The coin and boost labels under your health are a bit smaller, so they take less room.',
+    'Chests no longer appear on top of the Pool of Life.' ] },
   { v: '2.4.0', type: 'big', title: 'Coins, chests & the Shop', notes: [
     'Enemies now drop coins. Walk over them to pick them up. After the last enemy on a floor dies, you have 4 seconds to grab what\u2019s left.',
     'Chests appear on some floors. Open one for a heal, Rage (+50% damage), Swiftness (+40% speed) or a pile of coins.',
@@ -1246,7 +1255,7 @@ function updatePhase(dt) {
     if (G.coins.length === 0 && G.clearT >= 1.6) G.phaseT = 0; // everything collected: move on
     if (G.phaseT <= 0) {
       G.phase = 'done';
-      if (G.floor === MAX_FLOOR) showWin(); else showClear();
+      if (G.floor === MAX_FLOOR) showWin(); else { saveRun('cleared'); showClear(); } // re-save: keeps coins grabbed after the last kill
     }
   }
 }
@@ -2775,8 +2784,10 @@ function hideBanner() { clearTimeout(bannerTimer); bannerEl.classList.remove('sh
 
 // ===================== Screens =====================
 const screens = ['menu', 'confirmNew', 'customize', 'notes', 'index', 'pause', 'clear', 'perks', 'tower', 'over', 'win'];
+let gapReset = false; // set when play (re)starts, so time spent building a floor isn't mistaken for a covered screen
 function setState(s) {
   state = s;
+  if (s === 'playing') gapReset = true;
   for (const id of screens) $('#' + id).classList.toggle('show', id === s || (s === 'paused' && id === 'pause'));
   if (s === 'paused') $('#perkList').textContent = perkSummary();
   const inGame = s === 'playing' || s === 'paused' || s === 'clear' || s === 'perks';
@@ -3113,8 +3124,22 @@ window.addEventListener('keydown', (e) => {
   if (k === 'l' || k === 'e') useAbility(2);
 });
 window.addEventListener('keyup', (e) => input.keys.delete(e.key.toLowerCase()));
-window.addEventListener('blur', () => { releaseInputs(); if (state === 'playing') setState('paused'); });
-document.addEventListener('visibilitychange', () => { if (document.hidden && state === 'playing') setState('paused'); });
+// Auto-pause whenever something covers or interrupts the game: switching apps, a call, notifications,
+// Apple Screen Time limits, Screen Distance ("iPhone is too close") and similar system screens.
+// Browsers report these in different ways, so we listen for all of them.
+function autoPause() { releaseInputs(); if (state === 'playing') setState('paused'); }
+window.addEventListener('blur', autoPause);
+window.addEventListener('pagehide', autoPause);
+document.addEventListener('freeze', autoPause);
+document.addEventListener('visibilitychange', () => { if (document.hidden) autoPause(); });
+// Some system screens don't send any event, but they do stop the page from drawing or take its focus.
+// Only a change from focused to not focused counts, so a browser that never reports focus can't keep pausing the game.
+let hadFocus = true;
+setInterval(() => {
+  const f = !document.hasFocus || document.hasFocus();
+  if (hadFocus && !f && state === 'playing') autoPause();
+  hadFocus = f;
+}, 500);
 window.addEventListener('contextmenu', (e) => e.preventDefault());
 // Block page bounce/zoom while playing, but let every menu panel scroll on small screens
 document.addEventListener('touchmove', (e) => {
@@ -3187,7 +3212,7 @@ function enemyCoins(e) {
 function updateCoins(dt) {
   const p = G.p, reach = coinReach();
   for (const c of G.coins) {
-    c.t += dt; c.spin += dt * 5;
+    c.t += dt;
     if (c.vz !== 0 || c.z > 0) { // little bounce when dropped
       c.vz -= 950 * dt; c.z += c.vz * dt;
       if (c.z <= 0) { c.z = 0; c.vz = c.vz < -90 ? -c.vz * 0.4 : 0; }
@@ -3202,10 +3227,17 @@ function updateCoins(dt) {
     c.x = clamp(c.x + c.vx * dt, 10, ROOM.w - 10); c.y = clamp(c.y + c.vy * dt, 10, ROOM.h - 10);
     if (c.t > 0.35 && d < p.r + 12) {
       c.got = true; p.coins = (p.coins || 0) + c.val;
-      addText(p.x + rand(-14, 14), p.y - p.r - 18, '+' + c.val, GOLD, c.val > 1 ? 24 : 19);
+      coinPopup(c.val);
     }
   }
   G.coins = G.coins.filter((c) => !c.got);
+}
+// Coins picked up close together add into one rising "+N" instead of a pile of "+1"s
+function coinPopup(v) {
+  const p = G.p, t = G.coinTxt;
+  if (t && G.texts.includes(t) && t.t < 0.45) { t.n += v; t.txt = '+' + t.n; t.t = 0; t.x = p.x; t.y = p.y - p.r - 18; t.size = Math.min(30, 19 + t.n * 0.5); return; }
+  addText(p.x, p.y - p.r - 18, '+' + v, GOLD, v > 1 ? 22 : 19);
+  G.coinTxt = G.texts[G.texts.length - 1]; G.coinTxt.n = v;
 }
 function drawCoin(g, x, y, r, spin) {
   const w = Math.max(0.25, Math.abs(Math.cos(spin)));
@@ -3218,7 +3250,7 @@ function drawCoins() {
   for (const c of G.coins) {
     const r = c.val > 1 ? 10 : 7;
     ctx.fillStyle = 'rgba(0,0,0,0.25)'; ctx.beginPath(); ctx.ellipse(c.x, c.y + r * 0.7, r * 0.9, r * 0.35, 0, 0, TAU); ctx.fill();
-    drawCoin(ctx, c.x, c.y - c.z * 0.12, r, c.spin);
+    drawCoin(ctx, c.x, c.y - c.z * 0.12, r, 0);
   }
 }
 
@@ -3236,7 +3268,8 @@ const CHEST_LOOT = [['heal', 3], ['rage', 2], ['swift', 2], ['coins', 3]];
 function placeChest(x, y) { G.chests.push({ x: clamp(x, 60, ROOM.w - 60), y: clamp(y, 60, ROOM.h - 60), open: false, t: 0 }); }
 function maybeChest(n) {
   if (n === TWIN_FLOOR || n === MAX_FLOOR || Math.random() > CHEST_CHANCE) return;
-  const pos = spawnPos(300);
+  let pos = spawnPos(300);
+  for (let i = 0; i < 20 && G.pool && Math.hypot(pos.x - G.pool.x, pos.y - G.pool.y) < G.pool.r + 70; i++) pos = spawnPos(300);
   placeChest(pos.x, pos.y);
 }
 function openChest(c) {
@@ -3805,8 +3838,14 @@ function updateChips() {
   if (p.passives && p.passives.phoenix) parts.push('<span class="chip phoenix">Phoenix</span>');
   if (p.passives && p.passives.lucky) parts.push('<span class="chip coin">Lucky</span>');
   const html = parts.join('');
-  setIf('chips', html, (v) => { hudChips.innerHTML = v; });
+  setIf('chips', html, (v) => { hudChips.innerHTML = v; measureHud(); });
 }
+// Boss bars and the shop panel sit just below the top-left HUD, which grows when chips wrap to more rows
+function measureHud() {
+  const hl = document.querySelector('.hud-left');
+  if (hl) document.documentElement.style.setProperty('--hudBottom', Math.round(hl.getBoundingClientRect().bottom) + 'px');
+}
+window.addEventListener('resize', () => setTimeout(measureHud, 50));
 bindHold(btnItem, () => useItem(), () => {});
 btnItemNext.addEventListener('pointerdown', (e) => { e.preventDefault(); nextItem(); });
 shopBuy.addEventListener('click', shopAction);
@@ -3835,8 +3874,14 @@ function playerDown() {
 
 // ===================== Main loop =====================
 let last = 0;
+const FRAME_GAP_PAUSE = 1.0; // seconds without drawing = the screen was covered, so pause
+let lastReal = 0; // real clock (frame timestamps can be stale right after a long stall)
 function frame(ts) {
-  const dt = last ? Math.min(0.05, (ts - last) / 1000) : 0;
+  const now = performance.now();
+  if (lastReal && !gapReset && (now - lastReal) / 1000 > FRAME_GAP_PAUSE && state === 'playing') autoPause();
+  gapReset = false; lastReal = now;
+  const gap = last ? (ts - last) / 1000 : 0;
+  const dt = last ? Math.min(0.05, gap) : 0;
   last = ts;
   clock += dt;
   if (state === 'playing' && G) update(dt);
