@@ -51,6 +51,13 @@ Once a player has reached floor 11, the arrows above Play switch the start betwe
 A Tower 2 start gives 10 power-up picks ("Pick the rest for me" chooses randomly), the crawler's own weapon,
 and `T2_START_COINS` (700) for the Shop. Change `T2_START_PICKS` / `T2_START_COINS` in `game.js` to tune it.
 
+## Gear
+Three slots (Helm, Armor, Charm), 10 pieces, 5 tiers: Rusty (base stat) → Iron (stronger stat) → Silver (special ability)
+→ Gold (stronger ability) → Ancient (big bonus). Everything is in the `GEAR` list in `game.js`.
+Shards are earned by playing (`SHARDS`: floors, bosses, mini-bosses, beating the Leviathan) and by breaking down gear,
+and promote gear (`PROMOTE_COST`). Drop chances and tier odds: `GEAR_DROP`, `GEAR_TIER_ODDS`.
+A run uses the gear equipped when it started. Boss and mini-boss rewards are paid only once per floor, even if you quit and replay it.
+
 ## Creature mastery
 Each creature in the Index has Bronze / Silver / Gold tiers from kill counts: `MASTERY_CREATURE_GOALS` in `game.js` (about half a run / 3 runs / 8 runs of that creature), with `MASTERY_GOALS` for bosses and mini-bosses.
 Bronze +5%, Silver +10%, Gold +15% damage to that creature, and Gold also cuts its damage to you by 10%.

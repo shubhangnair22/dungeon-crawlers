@@ -753,3 +753,66 @@ body.lefty .key.kr { right: auto; left: 104px; }
 .t-title { font-size: 18px; font-weight: 900; color: #f3e3b8; }
 .t-sub { font-size: 14px; color: #d3d7dc; }
 @media (orientation: portrait) { .toast { top: calc(92px + var(--sat)); } }
+
+/* ---------- 2.7.0: gear ---------- */
+.btn-row { display: flex; gap: 8px; }
+.btn-row .btn { flex: 1; min-width: 0; }
+:root { --t0: #8e949c; --t1: #f4f6f9; --t2: #a7b4c4; --t3: #e8c24f; --t4: #d08a3a; }
+.tier-text.t0 { color: var(--t0); } .tier-text.t1 { color: var(--t1); } .tier-text.t2 { color: var(--t2); }
+.tier-text.t3 { color: var(--t3); } .tier-text.t4 { color: var(--t4); text-shadow: 0 0 8px rgba(255,160,70,0.55); }
+.shard-ico { display: inline-block; width: 13px; height: 16px; margin-right: 5px; vertical-align: -2px;
+  background: linear-gradient(160deg, #e9dcff, #9b7bff 55%, #5a3fc0); clip-path: polygon(50% 0, 100% 35%, 75% 100%, 25% 100%, 0 35%); }
+.gear-shards { font-size: 20px; font-weight: 900; color: #d9ccff; }
+.gear-slots { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 6px; }
+.gear-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 8px; margin-top: 6px; }
+.gear-card { position: relative; display: flex; flex-direction: column; align-items: center; padding: 6px 4px 7px; border-radius: 14px;
+  background: #262a31; border: 2.5px solid #4a4f58; color: var(--text); min-width: 0; }
+.gear-card canvas { width: 64px; height: 64px; }
+.gc-name { font-size: 14px; font-weight: 800; line-height: 1.15; text-align: center; }
+.gc-tier { font-size: 13px; font-weight: 800; }
+.gc-slot { font-size: 12px; color: var(--muted); font-weight: 800; text-transform: uppercase; letter-spacing: 0.06em; }
+.gear-card.t0 { border-color: var(--t0); } .gear-card.t0 .gc-tier { color: var(--t0); }
+.gear-card.t1 { border-color: var(--t1); } .gear-card.t1 .gc-tier { color: var(--t1); }
+.gear-card.t2 { border-color: var(--t2); background: linear-gradient(160deg, #343a44, #262a31); } .gear-card.t2 .gc-tier { color: var(--t2); }
+.gear-card.t3 { border-color: var(--t3); background: linear-gradient(160deg, #3d3524, #262a31); } .gear-card.t3 .gc-tier { color: var(--t3); }
+.gear-card.t4 { border-color: var(--t4); background: linear-gradient(160deg, #4a3420, #262a31); box-shadow: 0 0 12px rgba(220,140,60,0.45); } .gear-card.t4 .gc-tier { color: var(--t4); }
+.gear-card.tnone { border-style: dashed; opacity: 0.7; }
+.gear-card.equipped:not(.slot)::after { content: '✓'; position: absolute; top: 4px; right: 7px; font-weight: 900; color: #8fd49a; }
+.gear-totals { font-size: 15px; color: #cfe7d3; margin: 8px 0 2px; text-align: center; }
+.gear-h { font-size: 18px; margin: 12px 0 0; text-align: left; }
+.gd-name { font-size: 24px; font-weight: 900; margin-top: 4px; }
+.gd-tier { font-size: 15px; color: var(--muted); margin-bottom: 8px; }
+.gd-rows { display: flex; flex-direction: column; gap: 6px; text-align: left; margin-bottom: 4px; }
+.gd-row { border-radius: 12px; padding: 6px 10px; background: #262a31; border: 2px solid #3d424b; }
+.gd-row.on { border-color: #6c8f74; }
+.gd-row.off { opacity: 0.55; }
+.gd-label { font-size: 13px; font-weight: 900; text-transform: uppercase; letter-spacing: 0.04em; color: #b7c0ca; }
+.gd-row.on .gd-label { color: #9fe0aa; }
+.gd-text { font-size: 15px; }
+#gearDetail .btn { width: 100%; margin-top: 7px; min-height: 46px; }
+#gearDetail .btn small { font-weight: 700; opacity: 0.8; }
+#gearDetail canvas { width: 96px; height: 96px; border-radius: 14px; background: radial-gradient(circle at 50% 45%, #4b5059, #2e3239); }
+.run-rewards { margin: 6px 0 4px; font-size: 16px; line-height: 1.35; }
+.rr-shards { font-weight: 900; color: #d9ccff; }
+.rr-gear { margin-top: 3px; }
+.rr-gear .tier-text { font-weight: 900; }
+#perksReroll { margin-top: 10px; }
+#perksReroll.hidden { display: none; }
+@media (orientation: landscape) and (max-height: 500px) {
+  .gear-slots { grid-template-columns: repeat(3, minmax(0, 150px)); justify-content: center; }
+  .gear-card canvas { width: 52px; height: 52px; }
+}
+
+/* shiny tiers: a light sweep moves across Silver, Gold and Ancient cards */
+.gear-card { overflow: hidden; }
+.gear-card.t2::before, .gear-card.t3::before, .gear-card.t4::before {
+  content: ''; position: absolute; top: -20%; bottom: -20%; width: 40%; left: -60%; pointer-events: none;
+  background: linear-gradient(100deg, transparent, rgba(255,255,255,0.28), transparent); transform: skewX(-18deg);
+  animation: gearShine 2.6s ease-in-out infinite;
+}
+.gear-card.t3::before { background: linear-gradient(100deg, transparent, rgba(255,235,160,0.3), transparent); animation-duration: 2.2s; }
+.gear-card.t4::before { background: linear-gradient(100deg, transparent, rgba(255,200,140,0.45), transparent); animation-duration: 1.8s; }
+@keyframes gearShine { 0% { left: -60%; } 55%, 100% { left: 130%; } }
+.gear-card.t2 { border-color: var(--t2); box-shadow: inset 0 0 0 1px rgba(255,255,255,0.18); }
+@media (prefers-reduced-motion: reduce) { .gear-card::before { animation: none !important; display: none; } }
+.toast.menu-pos { top: calc(8px + var(--sat)) !important; }

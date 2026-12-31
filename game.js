@@ -152,7 +152,7 @@ function weaponUpDesc(name, key, toLvl) {
 function staticPct(l) { return 0.25 + 0.25 * (Math.min(l, 4) - 1) / 3; }
 function chillAmt(l) { return Math.min(0.6, 0.2 + 0.1 * l); }
 function perk(id) { return (G && G.p.perks[id]) || 0; }
-function strMul() { return (1 + 0.15 * perk('strength')) * (G && G.buffs && G.buffs.rage > 0 ? 1.5 : 1); }
+function strMul() { return (1 + 0.15 * perk('strength')) * (G && G.buffs && G.buffs.rage > 0 ? 1.5 : 1) * (1 + gs().dmgPct); }
 function regenAmt() { return perk('superheal') ? 15 : REGEN_AMT; }
 function clearHeal() { return perk('superheal') ? 25 : CLEAR_HEAL; }
 
@@ -219,6 +219,12 @@ const TWINS = [
 // Also change CACHE_VERSION in sw.js to match, so installed copies pick up the new version.
 // Add new entries at the TOP; the game shows the first entry's version.
 const PATCH_NOTES = [
+  { v: '2.7.0', type: 'big', title: 'Gear', notes: [
+    'New: Gear! Tap Gear on the main menu. You have 3 slots: Helm, Armor and Charm, with 10 pieces to find.',
+    'Every piece climbs 5 tiers: Rusty, Iron, Silver, Gold and Ancient. Iron makes its stat stronger, Silver unlocks a special ability, Gold makes the ability stronger, and Ancient adds a big bonus.',
+    'Earn shards by playing: every floor you clear, boss you beat and mini-boss you defeat pays shards, even if you fall. Spend them to promote your gear.',
+    'Bosses and chests can drop gear, and mini-bosses always do. Break down pieces you don\u2019t need for more shards.',
+    'Everyone gets a starter set: a Rusty Knight\u2019s Helm, Chainmail and Coin Purse.' ] },
   { v: '2.6.0', type: 'big', title: 'Creature mastery', notes: [
     'Every creature in the Creature Index now has 3 mastery tiers: Bronze, Silver and Gold. Defeat it enough times to earn them.',
     'Bronze: +5% damage to that creature. Silver: +10%. Gold: +15%, and it hits you 10% softer.',
@@ -1010,9 +1016,18 @@ function switchTower() {
   settings.startTower = settings.startTower === 2 ? 1 : 2;
   saveSettings(); updateTowerPick();
 }
+function startRunGear() {
+  G.gear = gearSnapshot(); G.gs = gearStatsFor(G.gear);
+  const p = G.p, g = G.gs;
+  p.maxHp = Math.round((100 + g.maxHp) * (1 + g.maxHpPct)); p.hp = p.maxHp;
+  p.rerolls = g.rerolls;
+  G.runShards = 0; G.shardLog = {}; G.runGear = []; G.rewarded = [];
+}
 function newRun() {
   clearRun();
   G = freshRunState();
+  startRunGear();
+  G.t2start = startTower() === 2;
   if (startTower() === 2) { startTower2Draft(); return; }
   startFloor(1);
   setState('playing');
@@ -1048,6 +1063,9 @@ function saveRun(stage) {
   };
   if (stage === 'shop' && G.shop) data.shop = G.shop.stands;
   if (G.draft) data.draft = G.draft;
+  data.gear = G.gear || {}; data.t2start = !!G.t2start; data.rerolls = G.p.rerolls || 0;
+  data.runShards = G.runShards || 0; data.shardLog = G.shardLog || {}; data.runGear = G.runGear || [];
+  if (stage === 'floor') data.rewarded = (G.rewarded || []).slice();
   try { localStorage.setItem(RUN_KEY, JSON.stringify(data)); } catch (e) { /* storage full or blocked: play on without saving */ }
 }
 function loadRun() {
@@ -1077,7 +1095,10 @@ function continueRun() {
   p.maxHp = Math.max(1, d.p.maxHp || 100); p.hp = clamp(d.p.hp || p.maxHp, 1, p.maxHp);
   G.kills = d.kills || 0; G.time = d.time || 0;
   G.draft = d.stage === 'perks' ? clamp(Number(d.draft) || 0, 0, T2_START_PICKS) : 0;
-  if (d.stage === 'floor') {
+  G.gear = d.gear || {}; G.gs = gearStatsFor(G.gear); G.t2start = !!d.t2start; G.p.rerolls = d.rerolls | 0;
+  G.runShards = d.runShards | 0; G.shardLog = d.shardLog || {}; G.runGear = Array.isArray(d.runGear) ? d.runGear : [];
+  G.rewarded = d.stage === 'floor' && Array.isArray(d.rewarded) ? d.rewarded : [];
+  if (d.stage === 'floor') { G.keepRewarded = true;
     startFloor(d.floor);
     setState('playing');
     setTimeout(() => { if (G && state === 'playing' && G.phase === 'intro') banner('Run continued', floorLabel(d.floor)); }, 1700);
@@ -1109,7 +1130,9 @@ function startFloor(n) {
   G.waves = towerOf(n) === 2 ? Math.min(2 + Math.floor(L / 4), 4) : Math.min(2 + Math.floor(n / 3), 5);
   G.wave = 0; G.phase = 'intro'; G.phaseT = 1.6;
   G.pool = null; G.hazards = []; G.tsunamis = []; G.ink = 0;
-  G.coins = []; G.chests = []; G.traps = []; G.bombs = []; G.buffs = { rage: 0, swift: 0 }; G.shop = null; G.shopNear = null; G.miniDone = false;
+  G.coins = []; G.chests = []; G.traps = []; G.bombs = []; G.buffs = { rage: 0, swift: 0, burst: 0 }; G.shop = null; G.shopNear = null; G.miniDone = false;
+  G.lastStandUsed = false;
+  if (!G.keepRewarded) G.rewarded = []; G.keepRewarded = false;
   if (n === TOWER2_FIRST) G.pool = { x: ROOM.w / 2, y: ROOM.h * 0.38, r: 74, used: false, fade: 1 };
   maybeChest(n);
   placeTraps(n);
@@ -1290,6 +1313,7 @@ function updatePhase(dt) {
     if (G.enemies.length === 0 && G.spawns.length === 0) {
       G.phaseT -= dt;
       if (G.phaseT <= 0) {
+        if (gs().waveHeal && G.p.hp < G.p.maxHp) healPlayer(gs().waveHeal); // Chainmail (Silver+)
         if (G.wave < G.waves) {
           G.wave++;
           spawnWave();
@@ -1319,6 +1343,7 @@ function updatePhase(dt) {
 }
 
 function floorCleared() {
+  addShards(towerOf(G.floor) === 2 ? SHARDS.floorT2 : SHARDS.floor, 'floor');
   G.phase = 'cleared'; G.phaseT = G.coins.length && G.floor !== MAX_FLOOR ? COIN_GRACE : 1.6; G.clearT = 0;
   for (const e of G.enemies) if (!e.dead) { e.dead = true; puff(e.x, e.y, e.color, 10); }
   G.projs = G.projs.filter((pr) => !pr.hostile);
@@ -1354,6 +1379,7 @@ function hurtPlayer(amt, src) {
     return false;
   }
   if (src && masteryTier(src) >= 3) amt *= 1 - MASTERY_GUARD;
+  amt *= Math.max(0.4, 1 - gs().dr - (towerOf(G.floor) === 2 ? gs().drT2 : 0));
   amt = Math.max(1, Math.round(amt));
   p.hp -= amt; p.invuln = 0.45; p.hurtFlash = 0.35;
   if (!reduceMotion) G.shake = Math.min(G.shake + 6, 12);
@@ -1364,12 +1390,12 @@ function hurtPlayer(amt, src) {
 }
 // Status effects from Tower 2 creatures
 function poisonPlayer(dps, secs = 4) {
-  const p = G.p;
+  const p = G.p; secs *= gs().statusMul;
   p.poisonDps = p.poison > 0 ? Math.max(dps, p.poisonDps || 0) : dps;
   p.poison = Math.max(p.poison || 0, secs);
   if (!(p.poisonTick > 0)) p.poisonTick = 0.5;
 }
-function slowPlayer(secs) { G.p.slowT = Math.max(G.p.slowT || 0, secs); }
+function slowPlayer(secs) { if (gs().slowImmune) return; G.p.slowT = Math.max(G.p.slowT || 0, secs * gs().statusMul); }
 function updatePlayerStatus(dt) {
   const p = G.p;
   if (p.slowT > 0) p.slowT -= dt;
@@ -1413,6 +1439,7 @@ function hitEnemy(e, amt, fromX, fromY, kb = 0, proc = true) {
   if (e.dead) return;
   if (e.mini) { amt = miniDamage(e, amt, fromX, fromY); if (amt <= 0) return; }
   amt *= 1 + MASTERY_DMG[masteryTier(ixKeyOf(e))];
+  if (e.boss) amt *= 1 + gs().bossPct;
   if (e.armor) amt *= 1 - e.armor;
   amt = Math.max(1, Math.round(amt));
   e.hp -= amt; e.flash = 0.12;
@@ -1440,6 +1467,7 @@ function hitEnemy(e, amt, fromX, fromY, kb = 0, proc = true) {
   if (e.hp <= 0) {
     e.dead = true; G.kills++;
     dropCoins(e.x, e.y, enemyCoins(e));
+    onEnemyRewards(e);
     if (e.mini) { placeChest(e.x, e.y); banner(`${ENEMY[e.type].name} defeated`, 'It left a chest behind'); }
     const ixKey = ixKeyOf(e); // Creature Index: remember every kind you've defeated
     const tierBefore = masteryTier(ixKey);
@@ -1494,7 +1522,7 @@ function playerAttack() {
   const p = G.p, w = WEAPONS[p.weapon], ch = CHARACTERS[p.char];
   if (p.atkCd > 0 || p.dash) return;
   if (p.weapon === 'hammer' && p.hammerOut) return; // hammer is still flying back
-  p.atkCd = w.rate * ch.rateMul;
+  p.atkCd = w.rate * ch.rateMul / (1 + gs().atkSpdPct);
   const tgt = nearestEnemy(p.x, p.y, w.range + 90);
   if (tgt) p.face = Math.atan2(tgt.y - p.y, tgt.x - p.x);
   p.swingDur = Math.min(0.2, p.atkCd * 0.85); p.swing = p.swingDur; p.swingA = p.face;
@@ -1571,7 +1599,8 @@ function useAbility(slot) {
   const s = 1 + 0.12 * (G.floor - 1), dm = ch.dmgMul * strMul();
   if (slot === 1) {
     if (p.cd1 > 0) return;
-    p.cd1 = ch.ability.cd;
+    p.cd1 = ch.ability.cd * gs().cdMul;
+    if (gs().burst) G.buffs.burst = gs().burst; // Swift Feather (Silver+)
     const id = ch.ability.id;
     if (id === 'wall') {
       p.invuln = Math.max(p.invuln, 3); p.shield = 3;
@@ -1616,7 +1645,7 @@ function useAbility(slot) {
     }
   } else {
     if (p.cd2 > 0) return;
-    p.cd2 = w.special.cd;
+    p.cd2 = w.special.cd * gs().cdMul;
     const id = w.special.id;
     if (id === 'spin') {
       p.spin = 0.35;
@@ -1705,7 +1734,7 @@ function updatePlayer(dt) {
     if (kv.x || kv.y) { mx = kv.x; my = kv.y; }
     const m = Math.hypot(mx, my);
     if (m > 1) { mx /= m; my /= m; }
-    const spd = p.speed * (1 + 0.12 * perk('speed')) * (p.slowT > 0 ? 0.6 : 1) * (G.buffs.swift > 0 ? 1.4 : 1);
+    const spd = p.speed * (1 + 0.12 * perk('speed')) * (p.slowT > 0 ? 0.6 : 1) * (G.buffs.swift > 0 ? 1.4 : 1) * (1 + gs().speedPct) * (G.buffs.burst > 0 ? 1.3 : 1);
     p.x += mx * spd * dt; p.y += my * spd * dt;
     p.moving = m > 0.12;
     if (p.moving) {
@@ -1720,8 +1749,8 @@ function updatePlayer(dt) {
 
   if (G.phase !== 'cleared' && G.phase !== 'done' && G.phase !== 'shop') {
     G.regenT += dt;
-    if (G.regenT >= REGEN_EVERY) {
-      G.regenT -= REGEN_EVERY;
+    if (G.regenT >= REGEN_EVERY / gs().regenMul) {
+      G.regenT -= REGEN_EVERY / gs().regenMul;
       if (p.hp < p.maxHp) healPlayer(regenAmt());
     }
   }
@@ -1765,7 +1794,7 @@ function updateEnemy(e, dt) {
   }
   if (e.type === 'shark' && e.lunge > 0) { // mid-lunge: fast straight line
     e.lunge -= dt; e.x += e.ldx * 520 * dt; e.y += e.ldy * 520 * dt; clampToRoom(e);
-    if (d < e.r + p.r && e.hitCd <= 0) { hurtPlayer(e.dmg * 1.3, e.type); e.hitCd = 1.05; }
+    if (d < e.r + p.r && e.hitCd <= 0) { if (hurtPlayer(e.dmg * 1.3, e.type)) thornsHit(e); e.hitCd = 1.05; }
     return;
   }
   if (e.type === 'shark' && e.aimT > 0) { e.aimT -= dt; if (e.aimT <= 0) { e.lunge = 0.45; } return; }
@@ -1789,6 +1818,7 @@ function updateEnemy(e, dt) {
   if (d < e.r + p.r && e.hitCd <= 0) {
     const hit = hurtPlayer(e.dmg, e.type); e.hitCd = 1.05;
     if (hit && e.type === 'puffer') poisonPlayer(e.poisonDps);
+    if (hit) thornsHit(e);
   }
 
   if (e.type === 'shark') {
@@ -1813,7 +1843,7 @@ function updateEnemy(e, dt) {
     e.inkT = (e.inkT ?? rand(3, 6)) - dt;
     if (e.inkT <= 0 && d < 340) { // squirt an ink cloud: the view goes dark around you for a moment
       e.inkT = rand(7, 9);
-      G.ink = Math.max(G.ink, 2.4); G.inkStr = Math.max(G.inkStr || 0, 0.65);
+      if (!gs().inkImmune) { G.ink = Math.max(G.ink, 2.4 * gs().statusMul); G.inkStr = Math.max(G.inkStr || 0, 0.65); }
       for (let i = 0; i < 8; i++) G.fx.push({ kind: 'inkpuff', x: e.x + rand(-26, 26), y: e.y + rand(-26, 26), r: rand(18, 34), t: 0, life: rand(0.9, 1.4) });
     }
   } else if (e.type === 'eel') {
@@ -1852,7 +1882,7 @@ function updateEnemy(e, dt) {
 function updateBoss(b, dt) {
   const p = G.p;
   const dx = p.x - b.x, dy = p.y - b.y, d = Math.hypot(dx, dy) || 1;
-  if (d < b.r + p.r && b.hitCd <= 0) { hurtPlayer(b.dmg, ixKeyOf(b)); b.hitCd = 0.9; }
+  if (d < b.r + p.r && b.hitCd <= 0) { if (hurtPlayer(b.dmg, ixKeyOf(b))) thornsHit(b); b.hitCd = 0.9; }
 
   if (b.charging) {
     const step = 720 * dt * (b.slow > 0 ? 0.6 : 1);
@@ -1937,7 +1967,7 @@ function bossAttack(b, kind, head = null) {
       G.tele.push({ type: 'circle', x, y, r: 70, t: 0, dur: 0.95 + i * 0.15, dmg: Math.round(b.aoeDmg * 0.7), style: 'shock', onHit: () => slowPlayer(1.2) });
     }
   } else if (kind === 'ink') {
-    G.ink = 3.2; G.inkStr = 0.92;
+    if (!gs().inkImmune) { G.ink = 3.2 * gs().statusMul; G.inkStr = 0.92; }
     for (let i = 0; i < 10; i++) G.fx.push({ kind: 'inkpuff', x: o.x + rand(-40, 40), y: o.y + rand(-40, 40), r: rand(30, 60), t: 0, life: rand(1, 1.6) });
     for (let i = -2; i <= 2; i++) shoot(o.x, o.y, aim + i * 0.22, 240, b.projDmg, 9, '#3a2e3e');
   } else if (kind === 'whirlpool') {
@@ -2855,7 +2885,7 @@ function banner(t, s) {
 function hideBanner() { clearTimeout(bannerTimer); bannerEl.classList.remove('show'); }
 
 // ===================== Screens =====================
-const screens = ['menu', 'confirmNew', 'customize', 'notes', 'index', 'pause', 'clear', 'perks', 'tower', 'over', 'win'];
+const screens = ['menu', 'confirmNew', 'customize', 'notes', 'index', 'gear', 'pause', 'clear', 'perks', 'tower', 'over', 'win'];
 let gapReset = false; // set when play (re)starts, so time spent building a floor isn't mistaken for a covered screen
 function setState(s) {
   state = s;
@@ -2883,12 +2913,14 @@ function showOver() {
   clearRun();
   $('#overSub').textContent = `You fell on ${floorLabelLong(G.floor)}.`;
   $('#overStats').textContent = `Enemies defeated: ${G.kills} · Coins: ${G.p.coins || 0} · Time: ${fmtTime(G.time)}`;
+  fillRunRewards($('#overRewards'));
   setState('over');
 }
 function showWin() {
   clearRun();
   $('#winSub').textContent = `You defeated the ${BOSSES2[TOWER_FLOORS].name} on Tower 2, Floor 10.`;
   $('#winStats').textContent = `Enemies defeated: ${G.kills} · Time: ${fmtTime(G.time)} · Health left: ${Math.ceil(G.p.hp)}`;
+  fillRunRewards($('#winRewards'));
   setState('win');
 }
 
@@ -2948,19 +2980,21 @@ function showPerks() {
   const others = Object.keys(WEAPONS).filter((k) => k !== p.weapon && weaponAvailable(k) && weaponLevel(p, k) < WEAPON_MAX_LVL);
   if (others.length) pool.push('wup:' + others[randi(0, others.length - 1)]);
   const picks = [];
-  while (picks.length < 3 && pool.length) picks.push(pool.splice(randi(0, pool.length - 1), 1)[0]);
+  while (picks.length < gs().cards && pool.length) picks.push(pool.splice(randi(0, pool.length - 1), 1)[0]);
   G.perkChoices = picks;
   G.perkDouble = {};
   for (const id of picks) {
     const isW = id.startsWith('wup:');
     const lvl = isW ? weaponLevel(p, id.slice(4)) : p.perks[id] || 0;
     const max = isW ? WEAPON_MAX_LVL : PERKS[id].max;
-    if (lvl + 2 <= max && (forceRainbow || Math.random() < RAINBOW_CHANCE)) G.perkDouble[id] = true;
+    if (lvl + 2 <= max && (forceRainbow || Math.random() < RAINBOW_CHANCE * gs().rainbowMul)) G.perkDouble[id] = true;
   }
   const drafting = !!G.draft;
   $('#perksTitle').textContent = drafting ? 'Tower 2 start' : 'Choose a Power-up';
   $('#perksSub').textContent = drafting ? `Power-up ${T2_START_PICKS - G.draft + 1} of ${T2_START_PICKS}. Pick one, or let the game pick the rest.` : 'Pick one to take to the next floor.';
   $('#perksRandom').classList.toggle('hidden', !drafting);
+  $('#perksReroll').classList.toggle('hidden', !(p.rerolls > 0));
+  $('#perksReroll').textContent = `Reroll cards (${p.rerolls || 0} left)`;
   const wrap = $('#perkCards');
   wrap.innerHTML = '';
   picks.forEach((id, i) => {
@@ -3228,7 +3262,7 @@ setInterval(() => {
 window.addEventListener('contextmenu', (e) => e.preventDefault());
 // Block page bounce/zoom while playing, but let every menu panel scroll on small screens
 document.addEventListener('touchmove', (e) => {
-  const panel = e.target.closest && e.target.closest('.panel');
+  const panel = e.target.closest && e.target.closest('.panel, .ixd-box');
   if (panel && panel.scrollHeight > panel.clientHeight + 1) return;
   e.preventDefault();
 }, { passive: false });
@@ -3280,13 +3314,14 @@ const COIN_DROP = {
 const MINI_COINS = 15, BOSS_COINS = 25, COIN_GRACE = 4;
 const MAGNET_BONUS = [0, 0.17, 0.33, 0.5]; // Coin Magnet card: pickup range bonus by level (max 50% at level 3)
 const COIN_REACH = 64;                     // base distance at which coins slide to you
-function coinReach() { return COIN_REACH * (1 + MAGNET_BONUS[Math.min(3, perk('magnet'))]); }
+function coinReach() { return COIN_REACH * (1 + MAGNET_BONUS[Math.min(3, perk('magnet'))]) * gs().reachMul; }
 const GOLD = '#f2cf5b';
 
 function dropCoins(x, y, total) {
   if (!G || total <= 0) return;
   if (towerOf(G.floor) === 2) total = Math.round(total * 1.3);
   if (G.p.passives && G.p.passives.lucky) total = Math.round(total * 1.5);
+  if (gs().coinPct) total = Math.round(total * (1 + gs().coinPct));
   while (total > 0) {
     const v = total >= 6 ? 5 : 1; total -= v;
     const a = rand(0, TAU), s = rand(70, 200);
@@ -3388,6 +3423,7 @@ function openChest(c) {
   const t2 = towerOf(G.floor) === 2;
   addRing(c.x, c.y, 10, 70, 0.45, 'rgba(250,220,130,0.9)', 4);
   for (let i = 0; i < 14; i++) G.fx.push({ kind: 'part', x: c.x, y: c.y - 10, vx: rand(-120, 120), vy: rand(-200, -40), t: 0, life: rand(0.4, 0.8), color: GOLD, size: rand(2, 4) });
+  rollGear('chest');
   if (pick === 'heal') { const h = t2 ? 50 : 35; healPlayer(h); banner('Chest: Heal', `+${h} health`); }
   else if (pick === 'rage') { G.buffs.rage = BUFF_SECS; banner('Chest: Rage', `+50% damage for ${BUFF_SECS} seconds`); }
   else if (pick === 'swift') { G.buffs.swift = BUFF_SECS; banner('Chest: Swiftness', `+40% speed for ${BUFF_SECS} seconds`); }
@@ -3511,7 +3547,7 @@ function updateMini(e, dt, d) {
   const p = G.p;
   if (e.lunge > 0) {
     e.lunge -= dt; e.x += e.ldx * e.lungeSpd * dt; e.y += e.ldy * e.lungeSpd * dt; clampToRoom(e);
-    if (d < e.r + p.r && e.hitCd <= 0) { hurtPlayer(e.dmg * 1.3, e.type); e.hitCd = 0.8; }
+    if (d < e.r + p.r && e.hitCd <= 0) { if (hurtPlayer(e.dmg * 1.3, e.type)) thornsHit(e); e.hitCd = 0.8; }
     if (e.lunge <= 0 && e.type === 'hammerhead' && !e.second) { e.second = true; lungeAt(e, 0.4, 0.32, 560, 260); }
     return true;
   }
@@ -3630,6 +3666,7 @@ function drawMiniBar(e) {
 //   kind 'passive' = always on once owned
 //   forSale: false = exists, but the shop doesn't sell it yet
 const BAG_SLOTS = 3, BAG_STACK = 9;
+function bagSlots() { return BAG_SLOTS + gs().bagExtra; } // Coin Purse (Ancient) adds one
 const ITEMS = {
   potion:   { name: 'Health Potion',   kind: 'bag', qty: 1, price: 150, desc: 'Goes in your bag. Drink it with the Item button whenever you need it: heals 60 health.' },
   // Not sold: the Pool of Life heals you to full right after the Shop, so an instant heal there is wasted
@@ -3648,7 +3685,7 @@ function bagCount(p) { return p.bag.reduce((s, b) => s + b.n, 0); }
 function addToBag(id, n) {
   const p = G.p, slot = p.bag.find((b) => b.id === id);
   if (slot) { if (slot.n >= BAG_STACK) return false; slot.n = Math.min(BAG_STACK, slot.n + n); return true; }
-  if (p.bag.length >= BAG_SLOTS) return false;
+  if (p.bag.length >= bagSlots()) return false;
   p.bag.push({ id, n }); p.bagSel = p.bag.length - 1;
   return true;
 }
@@ -3794,7 +3831,7 @@ function standBlock(st) {
   if (st.type === 'wup' && weaponLevel(p) >= WEAPON_MAX_LVL) return 'Max level';
   if (st.type === 'item') {
     const it = ITEMS[st.id];
-    if (it.kind === 'bag' && !p.bag.find((b) => b.id === st.id) && p.bag.length >= BAG_SLOTS) return 'Bag full';
+    if (it.kind === 'bag' && !p.bag.find((b) => b.id === st.id) && p.bag.length >= bagSlots()) return 'Bag full';
     if (it.kind === 'passive' && p.passives[st.id]) return 'You have it';
     if (st.id === 'fullheal' && p.hp >= p.maxHp) return 'Health is full';
   }
@@ -3979,7 +4016,21 @@ btnItemNext.addEventListener('pointerdown', (e) => { e.preventDefault(); nextIte
 shopBuy.addEventListener('click', shopAction);
 
 // Phoenix Feather check, used everywhere the player can fall
+// Spiked Plate (Silver+): enemies that touch you get hurt
+function thornsHit(e) {
+  const t = gs().thorns;
+  if (!t || e.dead) return;
+  hitEnemy(e, (8 + 1.5 * dmgFloor(G.floor)) * t, G.p.x, G.p.y, 120, false);
+}
 function playerDown() {
+  const g = gs();
+  if (g.lastStand && !G.lastStandUsed) { // Knight's Helm (Silver+)
+    const p0 = G.p; G.lastStandUsed = true;
+    p0.hp = 1 + (g.lastStandHeal || 0); p0.invuln = 1.5;
+    addRing(p0.x, p0.y, p0.r, p0.r * 3.5, 0.5, 'rgba(230,235,245,0.95)', 6);
+    addText(p0.x, p0.y - p0.r - 14, "Knight's Helm saved you!", '#e6ecf5', 22);
+    return;
+  }
   const p = G.p;
   if (p.passives && p.passives.phoenix) {
     p.passives.phoenix = 0;
@@ -3999,6 +4050,410 @@ function playerDown() {
   p.hp = 0; G.dead = true; G.deadT = 1.1;
   puff(p.x, p.y, p.color, 18);
 }
+
+// ===================== Gear (2.7.0) =====================
+// 3 slots (Helm, Armor, Charm). Every piece climbs 5 tiers, each one a step up:
+//   Rusty   = base stat
+//   Iron    = stronger stat
+//   Silver  = unlocks the piece's special ability
+//   Gold    = the ability gets stronger
+//   Ancient = a big extra bonus (a stat, not an ability)
+// Shards are earned by playing (floors, bosses, mini-bosses) and by breaking down gear; they promote gear.
+// Gear is kept forever on this device. Each run uses the gear equipped when it started.
+const GEAR_TIERS = ['Rusty', 'Iron', 'Silver', 'Gold', 'Ancient'];
+const GEAR_TIER_COLORS = ['#8e949c', '#f4f6f9', '#a7b4c4', '#e8c24f', '#d08a3a'];
+const GEAR_SLOTS = ['helm', 'armor', 'charm'];
+const GEAR_SLOT_NAMES = { helm: 'Helm', armor: 'Armor', charm: 'Charm' };
+const PROMOTE_COST = [40, 100, 250, 600];          // Rusty→Iron, Iron→Silver, Silver→Gold, Gold→Ancient
+const BREAKDOWN_SHARDS = [5, 15, 40, 90, 200];     // by tier
+const SHARDS = { floor: 3, floorT2: 5, boss: 10, mini: 8, final: 50 };
+const GEAR_DROP = { boss: 0.35, bossT2: 0.5, final: 1, mini: 1, chest: 0.08, t2StartMul: 0.6 };
+const GEAR_TIER_ODDS = { t1: [70, 25, 5, 0, 0], t2: [45, 35, 16, 4, 0], final: [0, 0, 60, 35, 5] };
+
+// Each piece: stat at Rusty / Iron, ability at Silver / Gold, and the Ancient bonus.
+// apply(g, tier) adds the piece's numbers into the run's gear stats `g`.
+const GEAR = {
+  knightHelm: { slot: 'helm', name: "Knight's Helm",
+    stat: ['+15 max health', '+25 max health'],
+    ability: ['Survive a deadly hit with 1 health, once per floor', 'Also heals 30 when it saves you'],
+    ancient: '+20% max health',
+    apply(g, t) { g.maxHp += t >= 1 ? 25 : 15; if (t >= 2) g.lastStand = 1; if (t >= 3) g.lastStandHeal = 30; if (t >= 4) g.maxHpPct += 0.2; } },
+  huntersHood: { slot: 'helm', name: "Hunter's Hood",
+    stat: ['+6% damage', '+10% damage'],
+    ability: ['+10% damage to bosses', '+20% damage to bosses'],
+    ancient: '+12% damage to everything',
+    apply(g, t) { g.dmgPct += t >= 1 ? 0.10 : 0.06; if (t >= 2) g.bossPct += t >= 3 ? 0.20 : 0.10; if (t >= 4) g.dmgPct += 0.12; } },
+  diversHelm: { slot: 'helm', name: "Diver's Helm",
+    stat: ['Poison, slow and ink last 25% shorter', 'Poison, slow and ink last 40% shorter'],
+    ability: ['Immune to ink clouds', 'Immune to ink and slow'],
+    ancient: '+10% speed',
+    apply(g, t) { g.statusMul *= t >= 1 ? 0.6 : 0.75; if (t >= 2) g.inkImmune = 1; if (t >= 3) g.slowImmune = 1; if (t >= 4) g.speedPct += 0.10; } },
+  chainmail: { slot: 'armor', name: 'Chainmail',
+    stat: ['+15 max health', '+25 max health'],
+    ability: ['Heal 5 health every time you clear a wave', 'Heal 10 health every time you clear a wave'],
+    ancient: 'Health regen comes 30% faster',
+    apply(g, t) { g.maxHp += t >= 1 ? 25 : 15; if (t >= 2) g.waveHeal += t >= 3 ? 10 : 5; if (t >= 4) g.regenMul *= 1.3; } },
+  spikedPlate: { slot: 'armor', name: 'Spiked Plate',
+    stat: ['+10 max health', '+18 max health'],
+    ability: ['Enemies that touch you take damage', 'Enemies that touch you take double damage'],
+    ancient: 'Take 8% less damage from everything',
+    apply(g, t) { g.maxHp += t >= 1 ? 18 : 10; if (t >= 2) g.thorns = t >= 3 ? 2 : 1; if (t >= 4) g.dr += 0.08; } },
+  coralShell: { slot: 'armor', name: 'Coral Shell',
+    stat: ['Take 5% less damage', 'Take 8% less damage'],
+    ability: ['Take 10% less damage in Tower 2', 'Take 20% less damage in Tower 2'],
+    ancient: '+25 max health',
+    apply(g, t) { g.dr += t >= 1 ? 0.08 : 0.05; if (t >= 2) g.drT2 += t >= 3 ? 0.20 : 0.10; if (t >= 4) g.maxHp += 25; } },
+  coinPurse: { slot: 'charm', name: 'Coin Purse',
+    stat: ['+10% coins', '+20% coins'],
+    ability: ['Pick up coins from 50% farther away', 'Pick up coins from twice as far away'],
+    ancient: '+1 bag slot (4 instead of 3)',
+    apply(g, t) { g.coinPct += t >= 1 ? 0.20 : 0.10; if (t >= 2) g.reachMul *= t >= 3 ? 2 : 1.5; if (t >= 4) g.bagExtra += 1; } },
+  luckyClover: { slot: 'charm', name: 'Lucky Clover',
+    stat: ['Rainbow cards 1.5× more likely', 'Rainbow cards 2× more likely'],
+    ability: ['1 free power-up reroll per run', '2 free power-up rerolls per run'],
+    ancient: 'Power-up choices show 4 cards instead of 3',
+    apply(g, t) { g.rainbowMul *= t >= 1 ? 2 : 1.5; if (t >= 2) g.rerolls += t >= 3 ? 2 : 1; if (t >= 4) g.cards = 4; } },
+  swiftFeather: { slot: 'charm', name: 'Swift Feather',
+    stat: ['+5% speed', '+8% speed'],
+    ability: ['Speed burst for 1.5 seconds after your crawler ability', 'Speed burst lasts 2.5 seconds'],
+    ancient: 'Both abilities recharge 15% faster',
+    apply(g, t) { g.speedPct += t >= 1 ? 0.08 : 0.05; if (t >= 2) g.burst = t >= 3 ? 2.5 : 1.5; if (t >= 4) g.cdMul *= 0.85; } },
+  battleRune: { slot: 'charm', name: 'Battle Rune',
+    stat: ['Abilities recharge 8% faster', 'Abilities recharge 12% faster'],
+    ability: ['Beating a boss refreshes both abilities', 'Mini-bosses refresh them too'],
+    ancient: '+10% attack speed',
+    apply(g, t) { g.cdMul *= t >= 1 ? 0.88 : 0.92; if (t >= 2) g.refreshBoss = 1; if (t >= 3) g.refreshMini = 1; if (t >= 4) g.atkSpdPct += 0.10; } },
+};
+function blankGearStats() {
+  return { maxHp: 0, maxHpPct: 0, dmgPct: 0, bossPct: 0, statusMul: 1, inkImmune: 0, slowImmune: 0, speedPct: 0, waveHeal: 0, regenMul: 1,
+    thorns: 0, dr: 0, drT2: 0, coinPct: 0, reachMul: 1, bagExtra: 0, rainbowMul: 1, rerolls: 0, cards: 3, burst: 0, cdMul: 1,
+    refreshBoss: 0, refreshMini: 0, atkSpdPct: 0, lastStand: 0, lastStandHeal: 0 };
+}
+function gearStatsFor(snap) {
+  const g = blankGearStats();
+  for (const sl of GEAR_SLOTS) { const it = snap && snap[sl]; if (it && GEAR[it.key]) GEAR[it.key].apply(g, it.tier); }
+  return g;
+}
+function gs() { return (G && G.gs) || blankGearStats(); }
+
+// ----- saved gear collection (settings.gear) -----
+function initGear() {
+  if (!settings.gear || !Array.isArray(settings.gear.items)) {
+    // a starter set so new and returning players can see how gear works
+    settings.gear = { items: [], equipped: {}, shards: 0, nextId: 1 };
+    for (const key of ['knightHelm', 'chainmail', 'coinPurse']) {
+      const it = newGearItem(key, 0); settings.gear.equipped[GEAR[key].slot] = it.id;
+    }
+    settings.gear.starterGift = true;
+    saveSettings();
+  }
+  const sg = settings.gear;
+  sg.items = sg.items.filter((it) => GEAR[it.key]).map((it) => ({ id: it.id, key: it.key, tier: clamp(it.tier | 0, 0, 4) }));
+  sg.shards = Math.max(0, sg.shards | 0);
+  for (const sl of GEAR_SLOTS) if (sg.equipped[sl] && !sg.items.some((it) => it.id === sg.equipped[sl] && GEAR[it.key].slot === sl)) delete sg.equipped[sl];
+}
+function newGearItem(key, tier) {
+  const sg = settings.gear, it = { id: sg.nextId++, key, tier };
+  sg.items.push(it);
+  return it;
+}
+function equippedItem(sl) { const id = settings.gear.equipped[sl]; return settings.gear.items.find((it) => it.id === id) || null; }
+function gearSnapshot() {
+  const snap = {};
+  for (const sl of GEAR_SLOTS) { const it = equippedItem(sl); if (it) snap[sl] = { key: it.key, tier: it.tier }; }
+  return snap;
+}
+function gearName(it) { return `${GEAR_TIERS[it.tier]} ${GEAR[it.key].name}`; }
+
+// ----- earning shards and finding gear during a run -----
+function addShards(n, why) {
+  if (!G || n <= 0) return;
+  settings.gear.shards += n; saveSettings();
+  G.runShards = (G.runShards || 0) + n;
+  G.shardLog = G.shardLog || {};
+  G.shardLog[why] = (G.shardLog[why] || 0) + 1;
+  syncRunRewards();
+}
+// keep the run's reward summary in the saved run too, so quitting and continuing doesn't lose it
+function syncRunRewards() {
+  try {
+    const d = JSON.parse(localStorage.getItem(RUN_KEY) || 'null');
+    if (!d) return;
+    d.runShards = G.runShards || 0; d.shardLog = G.shardLog || {}; d.runGear = G.runGear || [];
+    localStorage.setItem(RUN_KEY, JSON.stringify(d));
+  } catch (e) { /* ignore */ }
+}
+// a boss or mini-boss reward that must not be paid twice if you quit and replay the floor
+function rewardOnce(key) {
+  if (!G) return false;
+  G.rewarded = G.rewarded || [];
+  if (G.rewarded.includes(key)) return false;
+  G.rewarded.push(key);
+  try {
+    const d = JSON.parse(localStorage.getItem(RUN_KEY) || 'null');
+    if (d && d.stage === 'floor' && d.floor === G.floor) { d.rewarded = G.rewarded.slice(); localStorage.setItem(RUN_KEY, JSON.stringify(d)); }
+  } catch (e) { /* ignore */ }
+  return true;
+}
+function pickWeighted(weights) {
+  let r = Math.random() * weights.reduce((a, b) => a + b, 0);
+  for (let i = 0; i < weights.length; i++) { if ((r -= weights[i]) < 0) return i; }
+  return 0;
+}
+function rollGear(source) {
+  if (!G) return;
+  const t2 = towerOf(G.floor) === 2;
+  let chance = source === 'final' ? GEAR_DROP.final : source === 'mini' ? GEAR_DROP.mini : source === 'chest' ? GEAR_DROP.chest : t2 ? GEAR_DROP.bossT2 : GEAR_DROP.boss;
+  if (G.t2start && source !== 'final') chance *= GEAR_DROP.t2StartMul;
+  if (Math.random() >= chance) return;
+  const tier = pickWeighted(source === 'final' ? GEAR_TIER_ODDS.final : t2 ? GEAR_TIER_ODDS.t2 : GEAR_TIER_ODDS.t1);
+  const keys = Object.keys(GEAR), key = keys[randi(0, keys.length - 1)];
+  const it = newGearItem(key, tier); saveSettings();
+  G.runGear = G.runGear || []; G.runGear.push({ key, tier }); syncRunRewards();
+  toast(`New gear: ${gearName(it)}!`, 'Equip it from Gear on the main menu');
+}
+function onEnemyRewards(e) {
+  const p = G.p;
+  if (e.boss) {
+    if (rewardOnce('boss:' + e.name)) {
+      addShards(SHARDS.boss, 'boss');
+      const final = G.floor === MAX_FLOOR;
+      if (final) addShards(SHARDS.final, 'final');
+      rollGear(final ? 'final' : 'boss');
+    }
+    if (gs().refreshBoss) refreshAbilities();
+  } else if (e.mini) {
+    if (rewardOnce('mini:' + e.type)) { addShards(SHARDS.mini, 'mini'); rollGear('mini'); }
+    if (gs().refreshMini) refreshAbilities();
+  }
+  function refreshAbilities() { if (p.cd1 > 0 || p.cd2 > 0) { p.cd1 = 0; p.cd2 = 0; addText(p.x, p.y - p.r - 26, 'Abilities ready!', '#c9b6ff', 22); } }
+}
+function shardSummary() {
+  const L = G.shardLog || {}, parts = [];
+  if (L.floor) parts.push(`${L.floor} floor${L.floor > 1 ? 's' : ''}`);
+  if (L.boss) parts.push(`${L.boss} boss${L.boss > 1 ? 'es' : ''}`);
+  if (L.mini) parts.push(`${L.mini} mini-boss${L.mini > 1 ? 'es' : ''}`);
+  if (L.final) parts.push('the Leviathan bonus');
+  return `+${G.runShards || 0} shards` + (parts.length ? ` (${parts.join(', ')})` : '');
+}
+function fillRunRewards(el) {
+  el.innerHTML = '';
+  const s = document.createElement('div'); s.className = 'rr-shards'; s.innerHTML = '<span class="shard-ico"></span>' + shardSummary(); el.appendChild(s);
+  if (G.runGear && G.runGear.length) {
+    const g = document.createElement('div'); g.className = 'rr-gear'; g.textContent = 'Gear found: ';
+    G.runGear.forEach((it, i) => {
+      const sp = document.createElement('span'); sp.className = 'tier-text t' + it.tier; sp.textContent = gearName(it);
+      g.appendChild(sp); if (i < G.runGear.length - 1) g.appendChild(document.createTextNode(', '));
+    });
+    el.appendChild(g);
+  }
+}
+
+// ----- gear icons (canvas) -----
+function drawGearIcon(g, key, tier, x, y, s) {
+  const col = GEAR_TIER_COLORS[tier], dark = 'rgba(0,0,0,0.55)';
+  g.save(); g.translate(x, y); g.scale(s / 40, s / 40); g.lineJoin = 'round'; g.lineCap = 'round';
+  // glow behind the shinier tiers
+  if (tier >= 2) {
+    const gl = g.createRadialGradient(0, 0, 4, 0, 0, 24);
+    gl.addColorStop(0, tier === 4 ? 'rgba(255,170,80,0.55)' : tier === 3 ? 'rgba(255,215,100,0.45)' : 'rgba(220,230,245,0.35)');
+    gl.addColorStop(1, 'rgba(0,0,0,0)'); g.fillStyle = gl; g.beginPath(); g.arc(0, 0, 24, 0, TAU); g.fill();
+  }
+  g.fillStyle = col; g.strokeStyle = dark; g.lineWidth = 2;
+  const path = () => { g.fill(); g.stroke(); };
+  switch (key) {
+    case 'knightHelm':
+      g.beginPath(); g.moveTo(-13, 12); g.lineTo(-13, -2); g.quadraticCurveTo(-13, -16, 0, -16); g.quadraticCurveTo(13, -16, 13, -2); g.lineTo(13, 12); g.closePath(); path();
+      g.fillStyle = '#2a2d33'; g.fillRect(-10, -3, 20, 4); g.fillRect(-1.5, 1, 3, 9); break;
+    case 'huntersHood':
+      g.beginPath(); g.moveTo(-14, 14); g.quadraticCurveTo(-16, -8, 0, -17); g.quadraticCurveTo(16, -8, 14, 14); g.quadraticCurveTo(0, 8, -14, 14); g.closePath(); path();
+      g.fillStyle = '#23262b'; g.beginPath(); g.ellipse(0, 2, 7, 8, 0, 0, TAU); g.fill();
+      g.fillStyle = '#e8d38a'; g.fillRect(-4, 0, 2.5, 2.5); g.fillRect(1.5, 0, 2.5, 2.5); break;
+    case 'diversHelm':
+      g.beginPath(); g.arc(0, -1, 15, 0, TAU); path();
+      g.fillStyle = 'rgba(120,200,230,0.85)'; g.beginPath(); g.arc(0, -1, 8, 0, TAU); g.fill(); g.stroke();
+      g.fillStyle = col; for (const [bx, by] of [[0, -13], [12, -1], [-12, -1], [0, 11]]) { g.beginPath(); g.arc(bx, by, 2.5, 0, TAU); g.fill(); } break;
+    case 'chainmail':
+    case 'spikedPlate':
+      g.beginPath(); g.moveTo(-15, -12); g.lineTo(-7, -15); g.quadraticCurveTo(0, -10, 7, -15); g.lineTo(15, -12); g.lineTo(12, 0); g.lineTo(11, 15); g.lineTo(-11, 15); g.lineTo(-12, 0); g.closePath(); path();
+      if (key === 'chainmail') { g.strokeStyle = 'rgba(0,0,0,0.35)'; g.lineWidth = 1.2; for (let yy = -6; yy <= 12; yy += 4) for (let xx = -8; xx <= 8; xx += 4) { g.beginPath(); g.arc(xx + ((yy / 4) % 2 ? 2 : 0), yy, 1.6, 0, TAU); g.stroke(); } }
+      else { g.fillStyle = '#e9ecf0'; for (const [sx, sy, a] of [[-15, -12, -2.4], [15, -12, -0.7], [-12, 3, Math.PI], [12, 3, 0], [0, 4, -Math.PI / 2]]) { g.save(); g.translate(sx, sy); g.rotate(a); g.beginPath(); g.moveTo(0, -3); g.lineTo(7, 0); g.lineTo(0, 3); g.closePath(); g.fill(); g.stroke(); g.restore(); } }
+      break;
+    case 'coralShell':
+      g.beginPath(); g.moveTo(0, 15); g.lineTo(-15, -2); g.quadraticCurveTo(-12, -16, 0, -16); g.quadraticCurveTo(12, -16, 15, -2); g.closePath(); path();
+      g.strokeStyle = 'rgba(0,0,0,0.35)'; g.lineWidth = 1.5; for (const a of [-0.9, -0.45, 0, 0.45, 0.9]) { g.beginPath(); g.moveTo(0, 13); g.lineTo(Math.sin(a) * 15, -14 + Math.abs(a) * 6); g.stroke(); }
+      g.fillStyle = '#f08a7a'; g.beginPath(); g.arc(9, 8, 3, 0, TAU); g.fill(); break;
+    case 'coinPurse':
+      g.beginPath(); g.moveTo(-6, -10); g.quadraticCurveTo(-16, 0, -13, 10); g.quadraticCurveTo(0, 17, 13, 10); g.quadraticCurveTo(16, 0, 6, -10); g.closePath(); path();
+      g.fillStyle = '#5a3f22'; g.fillRect(-7, -13, 14, 4); drawCoin(g, 0, 3, 6, 0); break;
+    case 'luckyClover':
+      for (let i = 0; i < 4; i++) { const a = i * Math.PI / 2 + Math.PI / 4; g.beginPath(); g.arc(Math.cos(a) * 7, Math.sin(a) * 7 - 2, 7, 0, TAU); path(); }
+      g.strokeStyle = col; g.lineWidth = 3; g.beginPath(); g.moveTo(0, 4); g.quadraticCurveTo(3, 12, 8, 16); g.stroke(); break;
+    case 'swiftFeather':
+      g.beginPath(); g.moveTo(-12, 15); g.quadraticCurveTo(-12, -6, 12, -16); g.quadraticCurveTo(14, 4, -12, 15); g.closePath(); path();
+      g.strokeStyle = 'rgba(0,0,0,0.45)'; g.lineWidth = 1.5; g.beginPath(); g.moveTo(-14, 17); g.quadraticCurveTo(-2, 2, 11, -14); g.stroke(); break;
+    case 'battleRune':
+      g.beginPath(); g.moveTo(0, -16); g.lineTo(13, -6); g.lineTo(10, 13); g.lineTo(-10, 13); g.lineTo(-13, -6); g.closePath(); path();
+      g.strokeStyle = tier >= 2 ? '#8a6dff' : '#2a2d33'; g.lineWidth = 2.6; g.beginPath(); g.moveTo(-4, -8); g.lineTo(4, -1); g.lineTo(-4, 4); g.lineTo(4, 9); g.stroke(); break;
+  }
+  // moving shine on Silver, Gold and Ancient
+  if (tier >= 2) {
+    const k = ((clock * 0.6 + key.length * 0.13) % 1.6) / 1.6;
+    if (k < 0.6) {
+      g.save(); g.beginPath(); g.arc(0, 0, 17, 0, TAU); g.clip();
+      const sx = -24 + (k / 0.6) * 48; g.strokeStyle = 'rgba(255,255,255,0.55)'; g.lineWidth = 6;
+      g.beginPath(); g.moveTo(sx - 8, 18); g.lineTo(sx + 8, -18); g.stroke(); g.restore();
+    }
+  }
+  if (tier === 4) { // Ancient: little sparkles
+    g.fillStyle = 'rgba(255,225,170,0.95)';
+    for (let i = 0; i < 3; i++) { const a = clock * 1.5 + i * 2.1, r = 19; const sz = 2 + 1.5 * Math.sin(clock * 4 + i); g.beginPath(); g.arc(Math.cos(a) * r, Math.sin(a) * r, Math.max(0.5, sz), 0, TAU); g.fill(); }
+  }
+  g.restore();
+}
+
+// ----- Gear screen -----
+let gearSel = null, breakArm = 0;
+function gearStatLines(snap) {
+  const g = gearStatsFor(snap), out = [];
+  if (g.maxHp) out.push(`+${g.maxHp} max health`);
+  if (g.maxHpPct) out.push(`+${Math.round(g.maxHpPct * 100)}% max health`);
+  if (g.dmgPct) out.push(`+${Math.round(g.dmgPct * 100)}% damage`);
+  if (g.bossPct) out.push(`+${Math.round(g.bossPct * 100)}% boss damage`);
+  if (g.dr) out.push(`${Math.round(g.dr * 100)}% less damage taken`);
+  if (g.speedPct) out.push(`+${Math.round(g.speedPct * 100)}% speed`);
+  if (g.coinPct) out.push(`+${Math.round(g.coinPct * 100)}% coins`);
+  if (g.cdMul < 1) out.push(`abilities ${Math.round((1 - g.cdMul) * 100)}% faster`);
+  if (g.atkSpdPct) out.push(`+${Math.round(g.atkSpdPct * 100)}% attack speed`);
+  return out.length ? out.join(' · ') : 'Nothing equipped';
+}
+function gearCard(it, opts = {}) {
+  const card = document.createElement('button');
+  card.className = 'gear-card t' + (it ? it.tier : 'none') + (opts.slot ? ' slot' : '') + (it && opts.equipped ? ' equipped' : '');
+  const cv = document.createElement('canvas'); cv.width = 128; cv.height = 128; card.appendChild(cv);
+  if (it) {
+    const c2 = cv.getContext('2d'); c2.scale(2, 2); drawGearIcon(c2, it.key, it.tier, 32, 32, 50);
+    card.dataset.key = it.key; card.dataset.tier = it.tier;
+  }
+  const nm = document.createElement('div'); nm.className = 'gc-name'; nm.textContent = it ? GEAR[it.key].name : `No ${GEAR_SLOT_NAMES[opts.slot].toLowerCase()}`; card.appendChild(nm);
+  const tl = document.createElement('div'); tl.className = 'gc-tier'; tl.textContent = it ? GEAR_TIERS[it.tier] : GEAR_SLOT_NAMES[opts.slot]; card.appendChild(tl);
+  if (opts.slot) { const sl = document.createElement('div'); sl.className = 'gc-slot'; sl.textContent = GEAR_SLOT_NAMES[opts.slot]; card.prepend(sl); }
+  if (it) card.addEventListener('click', () => showGearDetail(it.id));
+  card.setAttribute('aria-label', it ? `${gearName(it)}${opts.equipped ? ', equipped' : ''}` : `Empty ${GEAR_SLOT_NAMES[opts.slot]} slot`);
+  return card;
+}
+function showGear() {
+  initGear();
+  const sg = settings.gear;
+  $('#gearShards').innerHTML = `<span class="shard-ico"></span>${sg.shards} shards`;
+  $('#gearNote').classList.toggle('hidden', !loadRun());
+  const slots = $('#gearSlots'); slots.innerHTML = '';
+  for (const sl of GEAR_SLOTS) slots.appendChild(gearCard(equippedItem(sl), { slot: sl, equipped: true }));
+  $('#gearTotals').textContent = gearStatLines(gearSnapshot());
+  const bag = $('#gearBag'); bag.innerHTML = '';
+  const eq = new Set(Object.values(sg.equipped));
+  const list = sg.items.slice().sort((a, b) => GEAR_SLOTS.indexOf(GEAR[a.key].slot) - GEAR_SLOTS.indexOf(GEAR[b.key].slot) || b.tier - a.tier || a.key.localeCompare(b.key));
+  for (const it of list) bag.appendChild(gearCard(it, { equipped: eq.has(it.id) }));
+  $('#gearEmpty').classList.toggle('hidden', list.length > 0);
+  $('#gearDetail').classList.add('hidden');
+  if (settings.gear.starterGift) { settings.gear.starterGift = false; saveSettings(); toast('A starter set of gear!', 'Play to earn shards and find better gear'); }
+  setState('gear');
+}
+function showGearDetail(id) {
+  const sg = settings.gear, it = sg.items.find((x) => x.id === id);
+  if (!it) return;
+  gearSel = id; breakArm = 0;
+  const def = GEAR[it.key], box = $('#gearDetail');
+  const cv = box.querySelector('canvas'); cv.width = 192; cv.height = 192;
+  const c2 = cv.getContext('2d'); c2.setTransform(2, 0, 0, 2, 0, 0); c2.clearRect(0, 0, 96, 96); drawGearIcon(c2, it.key, it.tier, 48, 48, 74);
+  const nm = box.querySelector('.gd-name'); nm.textContent = def.name; nm.className = 'gd-name tier-text t' + it.tier;
+  box.querySelector('.gd-tier').textContent = `${GEAR_TIERS[it.tier]} ${GEAR_SLOT_NAMES[def.slot]}`;
+  const rows = box.querySelector('.gd-rows'); rows.innerHTML = '';
+  const row = (label, text, unlocked, need) => {
+    const r = document.createElement('div'); r.className = 'gd-row' + (unlocked ? ' on' : ' off');
+    r.innerHTML = `<div class="gd-label"></div><div class="gd-text"></div>`;
+    r.querySelector('.gd-label').textContent = unlocked ? label : `${label} · unlocks at ${need}`;
+    r.querySelector('.gd-text').textContent = text;
+    rows.appendChild(r);
+  };
+  row('Stat', def.stat[it.tier >= 1 ? 1 : 0], true);
+  row('Ability', def.ability[0], it.tier >= 2, 'Silver');
+  row('Stronger ability', def.ability[1], it.tier >= 3, 'Gold');
+  row('Ancient bonus', def.ancient, it.tier >= 4, 'Ancient');
+  updateGearButtons();
+  box.classList.remove('hidden');
+}
+function updateGearButtons() {
+  const sg = settings.gear, it = sg.items.find((x) => x.id === gearSel);
+  if (!it) return;
+  const def = GEAR[it.key], isEq = sg.equipped[def.slot] === it.id;
+  const eqB = $('#gearEquip'), prB = $('#gearPromote'), brB = $('#gearBreak');
+  eqB.textContent = isEq ? 'Equipped' : 'Equip'; eqB.disabled = isEq;
+  if (it.tier >= 4) { prB.textContent = 'Max tier (Ancient)'; prB.disabled = true; }
+  else {
+    const cost = PROMOTE_COST[it.tier];
+    prB.innerHTML = `Promote to ${GEAR_TIERS[it.tier + 1]} · <span class="shard-ico"></span>${cost}`;
+    prB.disabled = sg.shards < cost;
+    if (sg.shards < cost) prB.innerHTML += ` <small>(need ${cost - sg.shards} more)</small>`;
+  }
+  brB.disabled = isEq;
+  brB.innerHTML = isEq ? 'Equipped gear can\u2019t be broken down'
+    : breakArm ? `Tap again to break it down for ${BREAKDOWN_SHARDS[it.tier]} shards`
+    : `Break down · +<span class="shard-ico"></span>${BREAKDOWN_SHARDS[it.tier]}`;
+  brB.classList.toggle('danger', !!breakArm);
+}
+function gearEquip() {
+  const sg = settings.gear, it = sg.items.find((x) => x.id === gearSel);
+  if (!it) return;
+  sg.equipped[GEAR[it.key].slot] = it.id; saveSettings();
+  const keep = gearSel; showGear(); showGearDetail(keep);
+}
+function gearPromote() {
+  const sg = settings.gear, it = sg.items.find((x) => x.id === gearSel);
+  if (!it || it.tier >= 4) return;
+  const cost = PROMOTE_COST[it.tier];
+  if (sg.shards < cost) return;
+  sg.shards -= cost; it.tier++; saveSettings();
+  const keep = gearSel; showGear(); showGearDetail(keep);
+  toast(`${GEAR[it.key].name} is now ${GEAR_TIERS[it.tier]}!`, it.tier === 2 ? 'Its ability is unlocked' : it.tier === 3 ? 'Its ability got stronger' : it.tier === 4 ? 'Ancient bonus unlocked!' : 'Its stat got stronger');
+}
+function gearBreak() {
+  const sg = settings.gear, it = sg.items.find((x) => x.id === gearSel);
+  if (!it || Object.values(sg.equipped).includes(it.id)) return;
+  if (!breakArm) { breakArm = 1; updateGearButtons(); return; }
+  sg.shards += BREAKDOWN_SHARDS[it.tier];
+  sg.items = sg.items.filter((x) => x.id !== it.id); saveSettings();
+  gearSel = null; showGear();
+}
+$('#gearBtn').addEventListener('click', showGear);
+$('#gearBack').addEventListener('click', () => { if (!$('#gearDetail').classList.contains('hidden')) { $('#gearDetail').classList.add('hidden'); return; } setState('menu'); });
+$('#gearClose').addEventListener('click', () => $('#gearDetail').classList.add('hidden'));
+$('#gearDetail').addEventListener('click', (e) => { if (e.target.id === 'gearDetail') $('#gearDetail').classList.add('hidden'); });
+$('#gearEquip').addEventListener('click', gearEquip);
+$('#gearPromote').addEventListener('click', gearPromote);
+$('#gearBreak').addEventListener('click', gearBreak);
+// keep the shine moving on the Gear screen
+setInterval(() => {
+  if (state !== 'gear') return;
+  for (const card of document.querySelectorAll('#gear .gear-card[data-key]')) {
+    const t = +card.dataset.tier; if (t < 2) continue;
+    const cv = card.querySelector('canvas'), c2 = cv.getContext('2d'); c2.setTransform(2, 0, 0, 2, 0, 0); c2.clearRect(0, 0, 64, 64);
+    drawGearIcon(c2, card.dataset.key, t, 32, 32, 50);
+  }
+  const box = $('#gearDetail');
+  if (!box.classList.contains('hidden') && gearSel) {
+    const it = settings.gear.items.find((x) => x.id === gearSel);
+    if (it && it.tier >= 2) { const c2 = box.querySelector('canvas').getContext('2d'); c2.setTransform(2, 0, 0, 2, 0, 0); c2.clearRect(0, 0, 96, 96); drawGearIcon(c2, it.key, it.tier, 48, 48, 74); }
+  }
+}, 60);
+
+// Power-up reroll (Lucky Clover at Silver or better)
+function rerollPerks() {
+  if (!G || !(G.p.rerolls > 0) || state !== 'perks') return;
+  G.p.rerolls--;
+  showPerks();
+}
+$('#perksReroll').addEventListener('click', rerollPerks);
 
 // ===================== Main loop =====================
 let last = 0;
@@ -4055,6 +4510,7 @@ function toast(title, sub) {
   const el = $('#toast');
   el.querySelector('.t-title').textContent = title;
   el.querySelector('.t-sub').textContent = sub;
+  el.classList.toggle('menu-pos', state !== 'playing' && state !== 'paused');
   el.classList.remove('hidden'); el.classList.remove('show'); void el.offsetWidth; el.classList.add('show');
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => el.classList.remove('show'), 3200);
@@ -4227,6 +4683,7 @@ const finePointer = window.matchMedia && window.matchMedia('(hover: hover) and (
 document.body.classList.toggle('kbd', !!finePointer);
 window.addEventListener('keydown', () => document.body.classList.add('kbd'));
 updateLeftyButtons();
+initGear();
 updateMenuBest();
 updateVersionUI();
 updateContinueUI();
@@ -4236,5 +4693,5 @@ setupOffline();
 requestAnimationFrame(frame);
 
 // Small debug/test hook (harmless in production)
-window.__dc = { get G() { return G; }, get state() { return state; }, newRun, useAbility, playerAttack, setInput: (x, y, atk) => { input.jx = x; input.jy = y; input.attack = atk; }, step: (dt) => { if (state === 'playing' && G) update(dt); }, nextFloor, choosePerk, PERKS, hitEnemy, masteryTier, showIndex, switchTower, draftRest, set forceRainbow(v) { forceRainbow = v; }, enterShop, leaveShop, buyStand, setState, useItem, nextItem, addToBag, dropCoins, placeChest, startFloor, spawnWave, ENEMY, ITEMS, makeEnemy };
+window.__dc = { get G() { return G; }, get state() { return state; }, newRun, useAbility, playerAttack, setInput: (x, y, atk) => { input.jx = x; input.jy = y; input.attack = atk; }, step: (dt) => { if (state === 'playing' && G) update(dt); }, nextFloor, choosePerk, PERKS, hitEnemy, masteryTier, showIndex, showGear, startRunGear, gs, rollGear, addShards, GEAR, playerDown, switchTower, draftRest, set forceRainbow(v) { forceRainbow = v; }, enterShop, leaveShop, buyStand, setState, useItem, nextItem, addToBag, dropCoins, placeChest, startFloor, spawnWave, ENEMY, ITEMS, makeEnemy };
 })();

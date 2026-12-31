@@ -82,7 +82,10 @@
     </div>
     <button id="playBtn" class="btn primary">Play</button>
     <button id="customizeBtn" class="btn">Customize Crawler</button>
-    <button id="indexBtn" class="btn">Creature Index</button>
+    <div class="btn-row">
+      <button id="gearBtn" class="btn">Gear</button>
+      <button id="indexBtn" class="btn">Creature Index</button>
+    </div>
     <button id="installBtn" class="btn small install hidden">Install app · plays offline</button>
     <p id="iosTip" class="fine ios-tip hidden">To play offline: tap Share, then <b>Add to Home Screen</b>.</p>
     </div>
@@ -185,6 +188,7 @@
     <h2 id="perksTitle">Choose a Power-up</h2>
     <p id="perksSub" class="sub">Pick one to take to the next floor.</p>
     <div id="perkCards" class="perk-list"></div>
+    <button id="perksReroll" class="btn small hidden">Reroll cards</button>
     <button id="perksRandom" class="btn small hidden">Pick the rest for me</button>
   </div>
 </section>
@@ -208,8 +212,36 @@
     <h2 class="bad">You Fell</h2>
     <p id="overSub" class="sub"></p>
     <p id="overStats" class="stats"></p>
+    <div id="overRewards" class="run-rewards"></div>
     <button id="againBtn" class="btn primary">Play Again</button>
     <button id="overMenuBtn" class="btn">Main Menu</button>
+  </div>
+</section>
+
+<!-- Gear -->
+<section id="gear" class="screen">
+  <div class="panel wide">
+    <h2>Gear</h2>
+    <p id="gearShards" class="sub gear-shards"></p>
+    <p id="gearNote" class="fine hidden">You have a run saved. Gear changes count from your next new run.</p>
+    <div id="gearSlots" class="gear-slots"></div>
+    <p id="gearTotals" class="gear-totals"></p>
+    <h3 class="gear-h">Your gear</h3>
+    <p id="gearEmpty" class="fine hidden">No gear yet. Bosses, mini-bosses and chests drop it.</p>
+    <div id="gearBag" class="gear-grid"></div>
+    <div class="sticky-actions"><button id="gearBack" class="btn primary">Back</button></div>
+  </div>
+  <div id="gearDetail" class="ix-detail hidden">
+    <div class="ixd-box" role="dialog" aria-label="Gear details">
+      <canvas></canvas>
+      <div class="gd-name"></div>
+      <div class="gd-tier"></div>
+      <div class="gd-rows"></div>
+      <button id="gearEquip" class="btn small primary">Equip</button>
+      <button id="gearPromote" class="btn small">Promote</button>
+      <button id="gearBreak" class="btn small">Break down</button>
+      <button id="gearClose" class="btn small">Close</button>
+    </div>
   </div>
 </section>
 
@@ -219,6 +251,7 @@
     <h2 class="good">Both Towers Conquered!</h2>
     <p id="winSub" class="sub"></p>
     <p id="winStats" class="stats"></p>
+    <div id="winRewards" class="run-rewards"></div>
     <button id="winAgainBtn" class="btn primary">Play Again</button>
     <button id="winMenuBtn" class="btn">Main Menu</button>
   </div>
