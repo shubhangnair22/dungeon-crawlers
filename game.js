@@ -4369,17 +4369,21 @@ function showGearDetail(id) {
   const nm = box.querySelector('.gd-name'); nm.textContent = def.name; nm.className = 'gd-name tier-text t' + it.tier;
   box.querySelector('.gd-tier').textContent = `${GEAR_TIERS[it.tier]} ${GEAR_SLOT_NAMES[def.slot]}`;
   const rows = box.querySelector('.gd-rows'); rows.innerHTML = '';
-  const row = (label, text, unlocked, need) => {
-    const r = document.createElement('div'); r.className = 'gd-row' + (unlocked ? ' on' : ' off');
-    r.innerHTML = `<div class="gd-label"></div><div class="gd-text"></div>`;
-    r.querySelector('.gd-label').textContent = unlocked ? label : `${label} · unlocks at ${need}`;
+  // one row per tier, in order; rows above your tier are locked
+  const row = (tier, what, text, state) => {
+    const r = document.createElement('div'); r.className = `gd-row t${tier} ${state}`;
+    r.innerHTML = `<div class="gd-label"><span class="tier-text t${tier}"></span><span class="gd-what"></span></div><div class="gd-text"></div>`;
+    r.querySelector('.tier-text').textContent = GEAR_TIERS[tier];
+    r.querySelector('.gd-what').textContent = ' · ' + what + (state === 'off' ? ' · locked' : state === 'past' ? ' · replaced by Iron' : '');
     r.querySelector('.gd-text').textContent = text;
     rows.appendChild(r);
   };
-  row('Stat', def.stat[it.tier >= 1 ? 1 : 0], true);
-  row('Ability', def.ability[0], it.tier >= 2, 'Silver');
-  row('Stronger ability', def.ability[1], it.tier >= 3, 'Gold');
-  row('Ancient bonus', def.ancient, it.tier >= 4, 'Ancient');
+  const t = it.tier;
+  row(0, 'base stat', def.stat[0], t >= 1 ? 'past' : 'on');
+  row(1, 'stronger stat', def.stat[1], t >= 1 ? 'on' : 'off');
+  row(2, 'ability', def.ability[0], t >= 2 ? 'on' : 'off');
+  row(3, 'stronger ability', def.ability[1], t >= 3 ? 'on' : 'off');
+  row(4, 'Ancient bonus', def.ancient, t >= 4 ? 'on' : 'off');
   updateGearButtons();
   box.classList.remove('hidden');
 }
