@@ -757,7 +757,7 @@ body.lefty .key.kr { right: auto; left: 104px; }
 /* ---------- 2.7.0: gear ---------- */
 .btn-row { display: flex; gap: 8px; }
 .btn-row .btn { flex: 1; min-width: 0; }
-:root { --t0: #8e949c; --t1: #f4f6f9; --t2: #a7b4c4; --t3: #e8c24f; --t4: #d08a3a; }
+:root { --t0: #8e949c; --t1: #f4f6f9; --t2: #a7b4c4; --t3: #e8c24f; --t4: #fff3dc; }
 .tier-text.t0 { color: var(--t0); } .tier-text.t1 { color: var(--t1); } .tier-text.t2 { color: var(--t2); }
 .tier-text.t3 { color: var(--t3); } .tier-text.t4 { color: var(--t4); text-shadow: 0 0 8px rgba(255,160,70,0.55); }
 .shard-ico { display: inline-block; width: 13px; height: 16px; margin-right: 5px; vertical-align: -2px;
@@ -822,3 +822,19 @@ body.lefty .key.kr { right: auto; left: 104px; }
 .gd-label .tier-text { font-weight: 900; }
 .gd-what { color: #b7c0ca; }
 .gd-row.on .gd-what { color: #9fe0aa; }
+
+/* Ancient: rainbow outline and rainbow text */
+@property --rb-ang { syntax: '<angle>'; inherits: false; initial-value: 0deg; }
+.tier-text.t4, .gear-card.t4 .gc-tier {
+  background: linear-gradient(90deg, #ff5f6d, #ffb347, #ffe66d, #7ee081, #5ecbff, #9b8cff, #ff6fd8);
+  -webkit-background-clip: text; background-clip: text; color: transparent; text-shadow: none;
+}
+.gear-card.t4 {
+  border: 3px solid transparent; box-shadow: 0 0 14px rgba(180,140,255,0.35);
+  background: linear-gradient(160deg, #343040, #262a31) padding-box,
+    conic-gradient(from var(--rb-ang), #ff5f6d, #ffb347, #ffe66d, #7ee081, #5ecbff, #9b8cff, #ff6fd8, #ff5f6d) border-box;
+  animation: rbSpin 4s linear infinite;
+}
+@keyframes rbSpin { to { --rb-ang: 360deg; } }
+.gear-card.t4::before { background: linear-gradient(100deg, transparent, rgba(255,255,255,0.35), transparent); }
+@media (prefers-reduced-motion: reduce) { .gear-card.t4 { animation: none; } }

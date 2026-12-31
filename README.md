@@ -61,6 +61,7 @@ A run uses the gear equipped when it started. Boss and mini-boss rewards are pai
 ## Creature mastery
 Each creature in the Index has Bronze / Silver / Gold tiers from kill counts: `MASTERY_CREATURE_GOALS` in `game.js` (about half a run / 3 runs / 8 runs of that creature), with `MASTERY_GOALS` for bosses and mini-bosses.
 Bronze +5%, Silver +10%, Gold +15% damage to that creature, and Gold also cuts its damage to you by 10%.
+Reaching a tier pays shards (`MASTERY_SHARDS`: 10 / 25 / 50).
 
 ## Coins, chests & the Shop
 - Enemies drop coins on the ground. Walk over them to collect. After the last enemy on a floor dies you get 4 seconds to grab the rest.

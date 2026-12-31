@@ -219,6 +219,11 @@ const TWINS = [
 // Also change CACHE_VERSION in sw.js to match, so installed copies pick up the new version.
 // Add new entries at the TOP; the game shows the first entry's version.
 const PATCH_NOTES = [
+  { v: '2.7.1', type: 'small', title: 'Mastery shards, rainbow Ancient', notes: [
+    'Creature mastery now pays shards: +10 for Bronze, +25 for Silver and +50 for Gold.',
+    'Tiers you had already earned pay out once when you open the game.',
+    'Ancient gear now has a rainbow outline instead of brown.',
+    'Fixed: some details on the armor icons weren\u2019t centered.' ] },
   { v: '2.7.0', type: 'big', title: 'Gear', notes: [
     'New: Gear! Tap Gear on the main menu. You have 3 slots: Helm, Armor and Charm, with 10 pieces to find.',
     'Every piece climbs 5 tiers: Rusty, Iron, Silver, Gold and Ancient. Iron makes its stat stronger, Silver unlocks a special ability, Gold makes the ability stronger, and Ancient adds a big bonus.',
@@ -1473,7 +1478,14 @@ function hitEnemy(e, amt, fromX, fromY, kb = 0, proc = true) {
     const tierBefore = masteryTier(ixKey);
     settings.kills[ixKey] = (settings.kills[ixKey] || 0) + 1; saveSettings();
     const tierNow = masteryTier(ixKey);
-    if (tierNow > tierBefore) toast(`${masteryName(ixKey)} mastery: ${MASTERY_TIERS[tierNow - 1]}!`, masteryReward(tierNow, ixKey));
+    if (tierNow > tierBefore) {
+      let paid = 0;
+      settings.masteryPaid = settings.masteryPaid || {};
+      for (let t = Math.max(tierBefore, settings.masteryPaid[ixKey] || 0); t < tierNow; t++) paid += MASTERY_SHARDS[t];
+      settings.masteryPaid[ixKey] = Math.max(settings.masteryPaid[ixKey] || 0, tierNow);
+      if (paid) addShards(paid, 'mastery'); else saveSettings();
+      toast(`${masteryName(ixKey)} mastery: ${MASTERY_TIERS[tierNow - 1]}!`, masteryReward(tierNow, ixKey) + (paid ? ` · +${paid} shards` : ''));
+    }
     const ls = perk('lifesteal');
     if (ls) {
       const p = G.p;
@@ -4061,7 +4073,7 @@ function playerDown() {
 // Shards are earned by playing (floors, bosses, mini-bosses) and by breaking down gear; they promote gear.
 // Gear is kept forever on this device. Each run uses the gear equipped when it started.
 const GEAR_TIERS = ['Rusty', 'Iron', 'Silver', 'Gold', 'Ancient'];
-const GEAR_TIER_COLORS = ['#8e949c', '#f4f6f9', '#a7b4c4', '#e8c24f', '#d08a3a'];
+const GEAR_TIER_COLORS = ['#8e949c', '#f4f6f9', '#a7b4c4', '#e8c24f', '#fff3dc'];
 const GEAR_SLOTS = ['helm', 'armor', 'charm'];
 const GEAR_SLOT_NAMES = { helm: 'Helm', armor: 'Armor', charm: 'Charm' };
 const PROMOTE_COST = [40, 100, 250, 600];          // Rusty→Iron, Iron→Silver, Silver→Gold, Gold→Ancient
@@ -4233,6 +4245,7 @@ function shardSummary() {
   if (L.floor) parts.push(`${L.floor} floor${L.floor > 1 ? 's' : ''}`);
   if (L.boss) parts.push(`${L.boss} boss${L.boss > 1 ? 'es' : ''}`);
   if (L.mini) parts.push(`${L.mini} mini-boss${L.mini > 1 ? 'es' : ''}`);
+  if (L.mastery) parts.push(`${L.mastery} mastery tier${L.mastery > 1 ? 's' : ''}`);
   if (L.final) parts.push('the Leviathan bonus');
   return `+${G.runShards || 0} shards` + (parts.length ? ` (${parts.join(', ')})` : '');
 }
@@ -4256,10 +4269,17 @@ function drawGearIcon(g, key, tier, x, y, s) {
   // glow behind the shinier tiers
   if (tier >= 2) {
     const gl = g.createRadialGradient(0, 0, 4, 0, 0, 24);
-    gl.addColorStop(0, tier === 4 ? 'rgba(255,170,80,0.55)' : tier === 3 ? 'rgba(255,215,100,0.45)' : 'rgba(220,230,245,0.35)');
+    gl.addColorStop(0, tier === 4 ? 'rgba(255,255,255,0.5)' : tier === 3 ? 'rgba(255,215,100,0.45)' : 'rgba(220,230,245,0.35)');
     gl.addColorStop(1, 'rgba(0,0,0,0)'); g.fillStyle = gl; g.beginPath(); g.arc(0, 0, 24, 0, TAU); g.fill();
   }
   g.fillStyle = col; g.strokeStyle = dark; g.lineWidth = 2;
+  if (tier === 4) { // Ancient: rainbow outline that slowly turns
+    let rb;
+    if (g.createConicGradient) rb = g.createConicGradient(clock * 1.2, 0, 0);
+    else rb = g.createLinearGradient(-18, -18, 18, 18);
+    ['#ff5f6d', '#ffb347', '#ffe66d', '#7ee081', '#5ecbff', '#9b8cff', '#ff6fd8', '#ff5f6d'].forEach((cc, i, a) => rb.addColorStop(i / (a.length - 1), cc));
+    g.strokeStyle = rb; g.lineWidth = 3;
+  }
   const path = () => { g.fill(); g.stroke(); };
   switch (key) {
     case 'knightHelm':
@@ -4276,13 +4296,23 @@ function drawGearIcon(g, key, tier, x, y, s) {
     case 'chainmail':
     case 'spikedPlate':
       g.beginPath(); g.moveTo(-15, -12); g.lineTo(-7, -15); g.quadraticCurveTo(0, -10, 7, -15); g.lineTo(15, -12); g.lineTo(12, 0); g.lineTo(11, 15); g.lineTo(-11, 15); g.lineTo(-12, 0); g.closePath(); path();
-      if (key === 'chainmail') { g.strokeStyle = 'rgba(0,0,0,0.35)'; g.lineWidth = 1.2; for (let yy = -6; yy <= 12; yy += 4) for (let xx = -8; xx <= 8; xx += 4) { g.beginPath(); g.arc(xx + ((yy / 4) % 2 ? 2 : 0), yy, 1.6, 0, TAU); g.stroke(); } }
-      else { g.fillStyle = '#e9ecf0'; for (const [sx, sy, a] of [[-15, -12, -2.4], [15, -12, -0.7], [-12, 3, Math.PI], [12, 3, 0], [0, 4, -Math.PI / 2]]) { g.save(); g.translate(sx, sy); g.rotate(a); g.beginPath(); g.moveTo(0, -3); g.lineTo(7, 0); g.lineTo(0, 3); g.closePath(); g.fill(); g.stroke(); g.restore(); } }
+      if (key === 'chainmail') { // rings in staggered rows, centered on the plate
+        g.strokeStyle = 'rgba(0,0,0,0.35)'; g.lineWidth = 1.2;
+        let row = 0;
+        for (let yy = -6; yy <= 10; yy += 4, row++) {
+          const n = row % 2 ? 4 : 5, start = -((n - 1) * 4) / 2;
+          for (let i = 0; i < n; i++) { g.beginPath(); g.arc(start + i * 4, yy, 1.6, 0, TAU); g.stroke(); }
+        }
+      } else { // mirrored spikes on the shoulders and sides, round stud in the middle
+        g.fillStyle = '#e9ecf0';
+        for (const [sx, sy, a] of [[-15, -12, -2.4], [15, -12, -0.74], [-12, 3, Math.PI], [12, 3, 0]]) { g.save(); g.translate(sx, sy); g.rotate(a); g.beginPath(); g.moveTo(0, -3); g.lineTo(7, 0); g.lineTo(0, 3); g.closePath(); g.fill(); g.stroke(); g.restore(); }
+        g.beginPath(); g.arc(0, 1, 3.2, 0, TAU); g.fill(); g.stroke();
+      }
       break;
     case 'coralShell':
       g.beginPath(); g.moveTo(0, 15); g.lineTo(-15, -2); g.quadraticCurveTo(-12, -16, 0, -16); g.quadraticCurveTo(12, -16, 15, -2); g.closePath(); path();
       g.strokeStyle = 'rgba(0,0,0,0.35)'; g.lineWidth = 1.5; for (const a of [-0.9, -0.45, 0, 0.45, 0.9]) { g.beginPath(); g.moveTo(0, 13); g.lineTo(Math.sin(a) * 15, -14 + Math.abs(a) * 6); g.stroke(); }
-      g.fillStyle = '#f08a7a'; g.beginPath(); g.arc(9, 8, 3, 0, TAU); g.fill(); break;
+      g.fillStyle = '#fbe9ee'; g.beginPath(); g.arc(0, 9, 3, 0, TAU); g.fill(); g.strokeStyle = 'rgba(0,0,0,0.45)'; g.lineWidth = 1.2; g.stroke(); break;
     case 'coinPurse':
       g.beginPath(); g.moveTo(-6, -10); g.quadraticCurveTo(-16, 0, -13, 10); g.quadraticCurveTo(0, 17, 13, 10); g.quadraticCurveTo(16, 0, 6, -10); g.closePath(); path();
       g.fillStyle = '#5a3f22'; g.fillRect(-7, -13, 14, 4); drawCoin(g, 0, 3, 6, 0); break;
@@ -4306,8 +4336,8 @@ function drawGearIcon(g, key, tier, x, y, s) {
     }
   }
   if (tier === 4) { // Ancient: little sparkles
-    g.fillStyle = 'rgba(255,225,170,0.95)';
-    for (let i = 0; i < 3; i++) { const a = clock * 1.5 + i * 2.1, r = 19; const sz = 2 + 1.5 * Math.sin(clock * 4 + i); g.beginPath(); g.arc(Math.cos(a) * r, Math.sin(a) * r, Math.max(0.5, sz), 0, TAU); g.fill(); }
+    const sc = ['#ff6f91', '#7ee081', '#5ecbff'];
+    for (let i = 0; i < 3; i++) { const a = clock * 1.5 + i * 2.1, r = 19; const sz = 2 + 1.5 * Math.sin(clock * 4 + i); g.fillStyle = sc[i]; g.beginPath(); g.arc(Math.cos(a) * r, Math.sin(a) * r, Math.max(0.5, sz), 0, TAU); g.fill(); }
   }
   g.restore();
 }
@@ -4336,7 +4366,7 @@ function gearCard(it, opts = {}) {
     card.dataset.key = it.key; card.dataset.tier = it.tier;
   }
   const nm = document.createElement('div'); nm.className = 'gc-name'; nm.textContent = it ? GEAR[it.key].name : `No ${GEAR_SLOT_NAMES[opts.slot].toLowerCase()}`; card.appendChild(nm);
-  const tl = document.createElement('div'); tl.className = 'gc-tier'; tl.textContent = it ? GEAR_TIERS[it.tier] : GEAR_SLOT_NAMES[opts.slot]; card.appendChild(tl);
+  const tl = document.createElement('div'); tl.className = 'gc-tier'; tl.textContent = it ? GEAR_TIERS[it.tier] : 'Empty'; card.appendChild(tl);
   if (opts.slot) { const sl = document.createElement('div'); sl.className = 'gc-slot'; sl.textContent = GEAR_SLOT_NAMES[opts.slot]; card.prepend(sl); }
   if (it) card.addEventListener('click', () => showGearDetail(it.id));
   card.setAttribute('aria-label', it ? `${gearName(it)}${opts.equipped ? ', equipped' : ''}` : `Empty ${GEAR_SLOT_NAMES[opts.slot]} slot`);
@@ -4491,6 +4521,7 @@ const MASTERY_CREATURE_GOALS = {
 const MASTERY_TIERS = ['Bronze', 'Silver', 'Gold'];
 const MASTERY_DMG = [0, 0.05, 0.10, 0.15];   // extra damage you deal to it, by tier
 const MASTERY_GUARD = 0.10;                  // Gold: it hits you for 10% less
+const MASTERY_SHARDS = [10, 25, 50];         // shards for reaching Bronze / Silver / Gold
 let masteryKind = null;
 function masteryGoals(key) {
   if (!masteryKind) {
@@ -4518,6 +4549,16 @@ function toast(title, sub) {
   el.classList.remove('hidden'); el.classList.remove('show'); void el.offsetWidth; el.classList.add('show');
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => el.classList.remove('show'), 3200);
+}
+function payPastMastery() {
+  settings.masteryPaid = settings.masteryPaid || {};
+  let total = 0;
+  for (const grp of INDEX_GROUPS) for (const it of grp.items) {
+    const tier = masteryTier(it.key), done = settings.masteryPaid[it.key] || 0;
+    for (let t = done; t < tier; t++) total += MASTERY_SHARDS[t];
+    if (tier > done) settings.masteryPaid[it.key] = tier;
+  }
+  if (total) { settings.gear.shards += total; saveSettings(); setTimeout(() => toast(`Mastery rewards: +${total} shards`, 'For the mastery tiers you\u2019ve already earned'), 600); }
 }
 function masteryReward(tier, key) {
   const who = masteryPlural(key);
@@ -4573,7 +4614,7 @@ function showIxDetail(item) {
     const left = document.createElement('div'); left.className = 'ixd-tname';
     left.textContent = `${MASTERY_TIERS[i]} · ${g} kill${g === 1 ? '' : 's'}`;
     const right = document.createElement('div'); right.className = 'ixd-treward';
-    right.textContent = (i < tier ? '✓ ' : '') + masteryReward(i + 1, item.key).replace(masteryPlural(item.key), n ? masteryPlural(item.key) : 'it').replace('they hit', n ? 'they hit' : 'it hits');
+    right.textContent = (i < tier ? '✓ ' : '') + masteryReward(i + 1, item.key).replace(masteryPlural(item.key), n ? masteryPlural(item.key) : 'it').replace('they hit', n ? 'they hit' : 'it hits') + ` · +${MASTERY_SHARDS[i]} shards`;
     row.appendChild(left); row.appendChild(right); list.appendChild(row);
   });
   const nextGoal = goals[tier];
@@ -4688,6 +4729,7 @@ document.body.classList.toggle('kbd', !!finePointer);
 window.addEventListener('keydown', () => document.body.classList.add('kbd'));
 updateLeftyButtons();
 initGear();
+payPastMastery();
 updateMenuBest();
 updateVersionUI();
 updateContinueUI();
@@ -4697,5 +4739,5 @@ setupOffline();
 requestAnimationFrame(frame);
 
 // Small debug/test hook (harmless in production)
-window.__dc = { get G() { return G; }, get state() { return state; }, newRun, useAbility, playerAttack, setInput: (x, y, atk) => { input.jx = x; input.jy = y; input.attack = atk; }, step: (dt) => { if (state === 'playing' && G) update(dt); }, nextFloor, choosePerk, PERKS, hitEnemy, masteryTier, showIndex, showGear, startRunGear, gs, rollGear, addShards, GEAR, playerDown, switchTower, draftRest, set forceRainbow(v) { forceRainbow = v; }, enterShop, leaveShop, buyStand, setState, useItem, nextItem, addToBag, dropCoins, placeChest, startFloor, spawnWave, ENEMY, ITEMS, makeEnemy };
+window.__dc = { get G() { return G; }, get state() { return state; }, newRun, useAbility, playerAttack, setInput: (x, y, atk) => { input.jx = x; input.jy = y; input.attack = atk; }, step: (dt) => { if (state === 'playing' && G) update(dt); }, nextFloor, choosePerk, PERKS, hitEnemy, masteryTier, showIndex, showGear, drawGearIcon, startRunGear, gs, rollGear, addShards, GEAR, playerDown, switchTower, draftRest, set forceRainbow(v) { forceRainbow = v; }, enterShop, leaveShop, buyStand, setState, useItem, nextItem, addToBag, dropCoins, placeChest, startFloor, spawnWave, ENEMY, ITEMS, makeEnemy };
 })();
