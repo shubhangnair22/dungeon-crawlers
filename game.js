@@ -219,6 +219,9 @@ const TWINS = [
 // Also change CACHE_VERSION in sw.js to match, so installed copies pick up the new version.
 // Add new entries at the TOP; the game shows the first entry's version.
 const PATCH_NOTES = [
+  { v: '2.7.2', type: 'small', title: 'Gear costs more to promote', notes: [
+    'Promoting gear costs more now: Rusty to Iron 60 shards, Iron to Silver 150, Silver to Gold 375, Gold to Ancient 900.',
+    'Gear you already promoted keeps its tier.' ] },
   { v: '2.7.1', type: 'small', title: 'Mastery shards, rainbow Ancient', notes: [
     'Creature mastery now pays shards: +10 for Bronze, +25 for Silver and +50 for Gold.',
     'Tiers you had already earned pay out once when you open the game.',
@@ -4076,7 +4079,7 @@ const GEAR_TIERS = ['Rusty', 'Iron', 'Silver', 'Gold', 'Ancient'];
 const GEAR_TIER_COLORS = ['#8e949c', '#f4f6f9', '#a7b4c4', '#e8c24f', '#fff3dc'];
 const GEAR_SLOTS = ['helm', 'armor', 'charm'];
 const GEAR_SLOT_NAMES = { helm: 'Helm', armor: 'Armor', charm: 'Charm' };
-const PROMOTE_COST = [40, 100, 250, 600];          // Rusty→Iron, Iron→Silver, Silver→Gold, Gold→Ancient
+const PROMOTE_COST = [60, 150, 375, 900];          // Rusty→Iron, Iron→Silver, Silver→Gold, Gold→Ancient (about 4 wins for one piece)
 const BREAKDOWN_SHARDS = [5, 15, 40, 90, 200];     // by tier
 const SHARDS = { floor: 3, floorT2: 5, boss: 10, mini: 8, final: 50 };
 const GEAR_DROP = { boss: 0.35, bossT2: 0.5, final: 1, mini: 1, chest: 0.08, t2StartMul: 0.6 };
